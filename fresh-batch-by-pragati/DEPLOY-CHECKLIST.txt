@@ -1,0 +1,32 @@
+THE FRESH BATCH BY PRAGATI — DEPLOYMENT CHECKLIST
+(Full instructions: docs/DEPLOYMENT.md; open issues: docs/KNOWN-ISSUES.md)
+
+BEFORE THE FIRST DEPLOY
+[ ] Review and replace example menu prices in src/main.js
+[ ] npm ci && npm run check  (all checks pass)
+[ ] Push the repository to GitHub; GitHub Actions CI is green
+[ ] Link the GitHub repository to the existing Netlify project (Manage → search 'Repository')
+[ ] Optional: set REWARDS_MIN_PURCHASE (INR) in Netlify environment variables
+
+ON THE DEPLOY PREVIEW (open a pull request)
+[ ] /, /menu, /rewards, /our-story, /contact open directly and on refresh
+[ ] /about redirects to /our-story; an unknown URL shows the 404 page
+[ ] Menu filters, cart quantities and estimated total work; cart survives page changes
+[ ] WhatsApp pre-order opens with items and total (test on a phone)
+[ ] Rewards: sign up a test customer, confirm the email, member code appears
+[ ] Staff: sign in at /admin, find the customer, add a stamp, see it on the customer card
+[ ] Staff: complete 6 stamps, redeem, a new card starts
+[ ] A non-staff account cannot use /admin
+[ ] Desktop and mobile layouts
+
+GO LIVE (only after approval)
+[ ] Invite the owner in Netlify Identity, accept the invite, add the "admin" role
+[ ] Invite counter staff and add the "staff" role
+[ ] Merge the pull request into main (Netlify applies migrations, then publishes)
+[ ] Make production public (Manage → search 'Visibility') if it is still private
+
+CUSTOM DOMAIN: thefreshbatchbypragati.com (docs/DEPLOYMENT.md, section 6)
+[ ] Add the domain and set it as primary (Manage → search 'Domain')
+[ ] DNS: Netlify nameservers, or A @ 75.2.60.5 and CNAME www → fancy-longma-8384e6.netlify.app
+[ ] HTTPS certificate issued; Force HTTPS on
+[ ] Redeploy, then test sign-up email links and /admin on the new domain

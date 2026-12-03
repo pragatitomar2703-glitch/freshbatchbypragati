@@ -1,0 +1,70 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+# ---------- Routes ----------
+# Pages are built as folders (dist/menu/index.html, dist/rewards/index.html, ...)
+# so /menu, /rewards, /our-story and /contact load directly, with or without a
+# trailing slash. Unknown paths get dist/404.html. The Rewards API at /api/*
+# is served by Netlify Server (netlify/server/index.mts), so there is no
+# catch-all SPA redirect here.
+
+# Friendly aliases for common addresses.
+[[redirects]]
+  from = "/about"
+  to = "/our-story"
+  status = 301
+
+[[redirects]]
+  from = "/story"
+  to = "/our-story"
+  status = 301
+
+[[redirects]]
+  from = "/rewards-club"
+  to = "/rewards"
+  status = 301
+
+[[redirects]]
+  from = "/order"
+  to = "/menu"
+  status = 301
+
+# Local development: `netlify dev` runs the Rewards API and a local database on
+# port 8889 and starts Vite on 5173. Open http://localhost:5173; Vite forwards /api
+# to port 8889 (see vite.config.js).
+[dev]
+  command = "npx vite --port 5173 --strictPort"
+  targetPort = 5173
+  port = 8889
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/admin*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    X-Frame-Options = "DENY"
+
+# Source-code download (Deploy Previews and branch deploys only; see vite.config.js).
+[[headers]]
+  for = "/fresh-batch-by-pragati-complete-source.zip"
+  [headers.values]
+    Content-Type = "application/zip"
+    Content-Disposition = "attachment; filename=\"fresh-batch-by-pragati-complete-source.zip\""
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
+# Vite fingerprints built JS/CSS/images into /assets/, so they can be cached forever.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

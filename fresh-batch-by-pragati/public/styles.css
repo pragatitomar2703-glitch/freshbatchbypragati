@@ -48,7 +48,7 @@
 .panel{background:#fffdf5;border:1px solid #e3d5ae;border-radius:20px;padding:22px;box-shadow:0 8px 24px #4b32100b}
 .panel h2{color:var(--deep);margin:0 0 14px;font-size:22px}
 .login-panel{max-width:440px;margin:40px auto}.login-panel h1{color:var(--deep);font-size:30px;margin:0 0 8px}.login-panel .button{margin-top:6px}
-.admin-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.admin-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
 .admin-stats div{background:var(--deep);color:#fff4d6;border-radius:16px;padding:16px 18px}.admin-stats b{display:block;font-size:28px}.admin-stats small{font:11px Arial,sans-serif;color:#d8d1b8;letter-spacing:.05em}
 .admin-grid{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:18px;align-items:start}
 .admin-col{display:grid;gap:18px}

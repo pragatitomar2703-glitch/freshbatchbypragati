@@ -23,6 +23,9 @@ const app = $("adminApp");
 let config = { stampsRequired: 6, minPurchase: 0 };
 let staff = null;
 let selectedId = null;
+let activityRefreshTimer = null;
+let activityInitialised = false;
+let seenNewMemberIds = new Set();
 
 function setBusy(form, busy) {
   form.querySelectorAll("button, input, textarea").forEach((el) => (el.disabled = busy));
@@ -92,6 +95,10 @@ function renderNoAccess(email) {
 
 async function signOut() {
   await logout().catch(() => {});
+  if (activityRefreshTimer) clearInterval(activityRefreshTimer);
+  activityRefreshTimer = null;
+  activityInitialised = false;
+  seenNewMemberIds = new Set();
   staff = null;
   selectedId = null;
   renderLogin("You have been signed out.");
@@ -109,7 +116,7 @@ function renderDashboard() {
         <div class="panel">
           <h2>Find a member</h2>
           <form id="searchForm" class="search-row" role="search">
-            <input name="q" id="searchInput" placeholder="Member code, phone, email or name" autocomplete="off" aria-label="Search members">
+            <input name="q" id="searchInput" placeholder="Member code, mobile number or name" autocomplete="off" aria-label="Search members">
             <button class="button primary" type="submit">Search</button>
           </form>
           <ul class="member-results" id="memberResults"><li class="muted">Loading members…</li></ul>
@@ -138,6 +145,8 @@ function renderDashboard() {
   });
   search("");
   loadActivity();
+  if (activityRefreshTimer) clearInterval(activityRefreshTimer);
+  activityRefreshTimer = window.setInterval(() => loadActivity(), 45000);
 }
 
 async function search(q, { autoOpen = false } = {}) {
@@ -168,19 +177,32 @@ async function loadActivity() {
     const { activity, totals } = await api("/api/admin/activity");
     $("adminStats").innerHTML = `
       <div><b>${totals.members}</b><small>Members</small></div>
+      <div><b>${totals.newMembers30d ?? 0}</b><small>New members (30 days)</small></div>
       <div><b>${totals.stamps30d}</b><small>Stamps (30 days)</small></div>
       <div><b>${totals.redemptions30d}</b><small>Rewards redeemed (30 days)</small></div>`;
+    const joined = activity.filter((item) => item.type === "member_joined");
+    const unseen = joined.filter((item) => !seenNewMemberIds.has(String(item.id)));
+    if (activityInitialised && unseen.length) toast(`New Rewards Club member: ${unseen[0].memberName}`);
+    if (!activityInitialised) {
+      const recent = joined.filter((item) => Date.now() - new Date(item.createdAt).getTime() < 10 * 60 * 1000);
+      if (recent.length) toast(`New Rewards Club member: ${recent[0].memberName}`);
+    }
+    joined.forEach((item) => seenNewMemberIds.add(String(item.id)));
+    activityInitialised = true;
     $("activityList").innerHTML = activity.length
-      ? activity
-          .map(
-            (a) => `<li><button class="activity-row" data-member="${a.memberId}">
+      ? activity.map((a) => {
+          if (a.type === "member_joined") return `<li><button class="activity-row" data-member="${a.memberId}">
+            <span class="history-icon">✦</span>
+            <span><b>New member joined: ${esc(a.memberName)}</b> <small>${esc(a.memberCode)}</small><br>
+            <small>Mobile verified · ${esc(formatPhone(a.phone))}</small></span>
+            <time>${formatDate(a.createdAt)}</time></button></li>`;
+          return `<li><button class="activity-row" data-member="${a.memberId}">
             <span class="history-icon">${a.type === "redemption" ? "★" : "♥"}</span>
             <span><b>${esc(a.memberName)}</b> <small>${esc(a.memberCode)}</small><br>
             <small>${a.type === "redemption" ? "Reward redeemed" : `Stamp · ${money(a.purchaseAmount)}`}${a.voidedAt ? " · removed" : ""} · by ${esc(a.staffEmail)}</small></span>
-            <time>${formatDate(a.createdAt)}</time></button></li>`
-          )
-          .join("")
-      : `<li class="muted">No stamps issued yet.</li>`;
+            <time>${formatDate(a.createdAt)}</time></button></li>`;
+        }).join("")
+      : `<li class="muted">No new members, stamps or redemptions yet.</li>`;
   } catch (err) {
     $("activityList").innerHTML = `<li class="notice error">${esc(err.message)}</li>`;
   }
@@ -220,7 +242,7 @@ function renderMember({ member: m, history, config: c }) {
   const panel = $("memberPanel");
   const required = config.stampsRequired;
   const complete = m.activeStamps >= required;
-  const isSelf = staff && m.email && m.email.toLowerCase() === staff.email.toLowerCase();
+  const isSelf = staff && m.identityId && m.identityId === staff.id;
   const minAttr = config.minPurchase > 0 ? config.minPurchase : 1;
 
   panel.innerHTML = `
@@ -229,7 +251,7 @@ function renderMember({ member: m, history, config: c }) {
         <p class="eyebrow">MEMBER</p>
         <h2>${esc(m.fullName)}</h2>
         <p class="member-meta"><b class="member-code small">${esc(m.memberCode)}</b>
-          <a href="https://wa.me/${esc(m.phone)}" target="_blank" rel="noopener">${esc(formatPhone(m.phone))}</a> · ${esc(m.email)}<br>
+          <a href="https://wa.me/${esc(m.phone)}" target="_blank" rel="noopener">${esc(formatPhone(m.phone))}</a><br>
           <small>Joined ${formatDate(m.createdAt)} · ${m.lifetimeStamps} stamps earned · ${m.rewardsRedeemed} rewards redeemed</small></p>
       </div>
     </div>

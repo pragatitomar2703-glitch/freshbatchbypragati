@@ -1,9 +1,8 @@
 import { defineConfig } from "vite";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = import.meta.dirname;
-
 const pages = {
   main: "index.html",
   menu: "menu/index.html",
@@ -46,22 +45,10 @@ function htmlIncludes() {
   };
 }
 
-const SOURCE_ZIP = "fresh-batch-by-pragati-complete-source.zip";
-function sourceZipDownload() {
-  return {
-    name: "fresh-batch-source-zip",
-    apply: "build",
-    closeBundle() {
-      const zip = resolve(root, SOURCE_ZIP);
-      if (process.env.CONTEXT === "production" || !existsSync(zip)) return;
-      copyFileSync(zip, resolve(root, "dist", SOURCE_ZIP));
-    },
-  };
-}
-
 export default defineConfig({
+  base: "/",
   appType: "mpa",
-  plugins: [htmlIncludes(), sourceZipDownload()],
+  plugins: [htmlIncludes()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

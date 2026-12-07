@@ -1,4 +1,4 @@
-import { $, api, authErrorMessage, esc, formatDate, formatPhone, getUser, login, logout, money, onAuthChange, processAuthCallback, renderStampCircles, requestPasswordRecovery, signup, toast } from "./auth.js";
+import { $, api, authErrorMessage, esc, formatDate, formatPhone, getUser, logout, money, normalizePhoneNumber, onAuthChange, renderStampCircles, requestPhoneOtp, toast, verifyPhoneOtp } from "./auth.js";
 
 const PHONE = "917709553595";
 const products = [
@@ -66,14 +66,13 @@ $("year").textContent=new Date().getFullYear();
 renderProducts();
 renderCart();
 
-// ---------- Rewards Club (Netlify Identity + server-side stamp ledger) ----------
+// ---------- Rewards Club (Supabase SMS OTP + server-side stamp ledger) ----------
 
 let rewardsConfig = { stampsRequired: 6, minPurchase: 0 };
 let authTab = "join";
 let autoProfileTried = false;
+let pendingPhoneOtp = null;
 const panel = $("rewardsPanel");
-// Email links (confirm, invite, password reset) carry a token in the URL hash.
-const AUTH_HASH = /(confirmation|invite|recovery|email_change)_token=|access_token=/;
 
 function applyConfig() {
   document.querySelectorAll(".stamps-required").forEach((el) => (el.textContent = rewardsConfig.stampsRequired));
@@ -109,6 +108,7 @@ function showFormError(form, message) {
 
 function renderSignedOut(notice = "") {
   renderCard(null);
+  pendingPhoneOtp = null;
   panel.innerHTML = `
     ${notice ? `<div class="notice">${esc(notice)}</div>` : ""}
     <div class="auth-tabs" role="tablist">
@@ -119,112 +119,154 @@ function renderSignedOut(notice = "") {
       authTab === "join"
         ? `<form class="auth-form grid-form" id="joinForm" novalidate>
         <label class="field"><span>Your name</span><input name="name" required autocomplete="name" placeholder="Enter your name"></label>
-        <label class="field"><span>WhatsApp number</span><input name="phone" required inputmode="tel" autocomplete="tel" placeholder="e.g. 98765 43210"></label>
-        <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
-        <label class="field"><span>Password</span><input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label>
+        <label class="field"><span>Mobile number</span><input name="phone" type="tel" required inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
         <p class="form-error" role="alert" hidden></p>
-        <button class="button primary" type="submit">Create my Rewards account</button>
+        <button class="button primary" type="submit">Send mobile verification code</button>
       </form>`
         : `<form class="auth-form grid-form" id="signinForm" novalidate>
-        <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
-        <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+        <label class="field"><span>Mobile number</span><input name="phone" type="tel" required inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
         <p class="form-error" role="alert" hidden></p>
-        <div class="form-actions"><button class="button primary" type="submit">Sign in</button><button class="text-button" type="button" id="forgotPassword">Forgot password?</button></div>
+        <button class="button primary" type="submit">Send sign-in code</button>
       </form>`
     }
-    <p class="rewards-footnote">Your card is stored securely with your account, so you can check it on any device. Stamps are only added by Fresh Batch staff.</p>`;
+    <p class="rewards-footnote">Mobile number verification only. We'll send a one-time 6-digit SMS code. No email address or password is needed. Stamps are only added by Fresh Batch staff.</p>`;
 
-  panel.querySelectorAll("[data-tab]").forEach((b) =>
-    b.addEventListener("click", () => {
-      authTab = b.dataset.tab;
+  panel.querySelectorAll("[data-tab]").forEach((button) =>
+    button.addEventListener("click", () => {
+      authTab = button.dataset.tab;
       renderSignedOut();
     })
   );
 
   const joinForm = $("joinForm");
-  joinForm?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const { name, phone, email, password } = Object.fromEntries(new FormData(joinForm));
-    if (String(name).trim().length < 2) return showFormError(joinForm, "Please enter your name.");
-    if (String(phone).replace(/\D/g, "").length < 10) return showFormError(joinForm, "Please enter a valid WhatsApp number.");
-    if (!/^\S+@\S+\.\S+$/.test(String(email))) return showFormError(joinForm, "Please enter a valid email address.");
-    if (String(password).length < 8) return showFormError(joinForm, "Password must be at least 8 characters.");
-    showFormError(joinForm, "");
-    setBusy(joinForm, true);
+  joinForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(joinForm));
+    const name = String(values.name || "").trim();
+    if (name.length < 2) return showFormError(joinForm, "Please enter your name.");
     try {
-      const user = await signup(String(email).trim(), String(password), {
-        full_name: String(name).trim(),
-        phone: String(phone).trim(),
-      });
-      if (user.confirmedAt) {
-        toast("Welcome to the Rewards Club!");
-        await refreshRewards();
-      } else {
-        authTab = "signin";
-        renderSignedOut(
-          `Almost there! We've sent a confirmation link to ${email}. Open it to activate your Rewards Club card. (If it doesn't arrive, check spam — new links can take up to 15 minutes.)`
-        );
-      }
-    } catch (err) {
-      showFormError(joinForm, authErrorMessage(err));
+      const phone = normalizePhoneNumber(values.phone);
+      showFormError(joinForm, "");
+      setBusy(joinForm, true);
+      await requestPhoneOtp(phone, { fullName: name, createUser: true });
+      pendingPhoneOtp = { phone, fullName: name, createUser: true };
+      renderOtpForm();
+      toast(`Verification code sent to ${formatPhone(phone)}`);
+    } catch (error) {
+      showFormError(joinForm, authErrorMessage(error));
       setBusy(joinForm, false);
     }
   });
 
   const signinForm = $("signinForm");
-  signinForm?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const { email, password } = Object.fromEntries(new FormData(signinForm));
-    if (!email || !password) return showFormError(signinForm, "Enter your email and password.");
-    showFormError(signinForm, "");
-    setBusy(signinForm, true);
+  signinForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const phoneValue = String(new FormData(signinForm).get("phone") || "").trim();
     try {
-      await login(String(email).trim(), String(password));
-      toast("Signed in");
-      await refreshRewards();
-    } catch (err) {
-      showFormError(signinForm, authErrorMessage(err));
-      setBusy(signinForm, false);
-    }
-  });
-
-  $("forgotPassword")?.addEventListener("click", async () => {
-    const email = String(new FormData(signinForm).get("email") || "").trim();
-    if (!email) return showFormError(signinForm, "Enter your email above, then tap “Forgot password?”.");
-    try {
-      await requestPasswordRecovery(email);
+      const phone = normalizePhoneNumber(phoneValue);
       showFormError(signinForm, "");
-      renderSignedOut(`If an account exists for ${email}, a password reset link is on its way.`);
-    } catch (err) {
-      showFormError(signinForm, authErrorMessage(err));
+      setBusy(signinForm, true);
+      await requestPhoneOtp(phone, { createUser: false });
+      pendingPhoneOtp = { phone, fullName: "", createUser: false };
+      renderOtpForm();
+      toast(`Sign-in code sent to ${formatPhone(phone)}`);
+    } catch (error) {
+      showFormError(signinForm, authErrorMessage(error));
+      setBusy(signinForm, false);
     }
   });
 }
 
+function renderOtpForm() {
+  const pending = pendingPhoneOtp;
+  if (!pending) return renderSignedOut();
+  panel.innerHTML = `
+    <div class="notice">A 6-digit verification code has been sent to <b>${esc(formatPhone(pending.phone))}</b>.</div>
+    <form class="auth-form grid-form" id="phoneOtpForm" novalidate>
+      <label class="field"><span>SMS verification code</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required placeholder="Enter 6-digit code"></label>
+      <p class="form-error" role="alert" hidden></p>
+      <button class="button primary" type="submit">Verify mobile number</button>
+      <div class="form-actions">
+        <button class="text-button" type="button" id="resendPhoneOtp">Resend code</button>
+        <button class="text-button" type="button" id="changePhone">Change mobile number</button>
+      </div>
+    </form>
+    <p class="rewards-footnote">The code expires after the validity period set in Supabase. Never share your verification code with anyone.</p>`;
+
+  const form = $("phoneOtpForm");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const token = String(new FormData(form).get("otp") || "").trim();
+    if (!/^\d{6}$/.test(token)) return showFormError(form, "Enter the 6-digit code sent to your mobile number.");
+    showFormError(form, "");
+    setBusy(form, true);
+    try {
+      const user = await verifyPhoneOtp(pending.phone, token);
+      const me = await api("/api/rewards/me");
+      if (me.member) {
+        pendingPhoneOtp = null;
+        toast("Mobile verified. Welcome back!");
+        renderMember(me);
+        return;
+      }
+      const name = pending.fullName || user?.userMetadata?.full_name || "";
+      if (name) {
+        const created = await api("/api/rewards/me", { method: "POST", body: { fullName: name } });
+        pendingPhoneOtp = null;
+        toast("Your Rewards Club account has been created successfully!");
+        renderMember(created);
+      } else {
+        pendingPhoneOtp = null;
+        toast("Mobile number verified successfully.");
+        renderProfileForm(me);
+      }
+    } catch (error) {
+      showFormError(form, authErrorMessage(error));
+      setBusy(form, false);
+    }
+  });
+
+  $("resendPhoneOtp").addEventListener("click", async () => {
+    const button = $("resendPhoneOtp");
+    button.disabled = true;
+    try {
+      await requestPhoneOtp(pending.phone, { fullName: pending.fullName, createUser: pending.createUser });
+      toast("A new verification code has been sent.");
+    } catch (error) {
+      showFormError(form, authErrorMessage(error));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("changePhone").addEventListener("click", () => {
+    authTab = pending.createUser ? "join" : "signin";
+    pendingPhoneOtp = null;
+    renderSignedOut();
+  });
+}
 function renderProfileForm(me, error = "") {
   renderCard(null);
   const hint = me?.user || {};
   panel.innerHTML = `
-    <div class="member-bar"><span>Signed in as <b>${esc(hint.email)}</b></span><span class="member-bar-actions">${hint.isStaff ? `<a class="text-link" href="/admin">Staff dashboard →</a>` : ""}<button class="text-button" id="signOut">Sign out</button></span></div>
+    <div class="member-bar"><span>Mobile verified: <b>${esc(formatPhone(hint.phone))}</b></span><span class="member-bar-actions">${hint.isStaff ? `<a class="text-link" href="/admin">Staff dashboard →</a>` : ""}<button class="text-button" id="signOut">Sign out</button></span></div>
     <h3 class="panel-title">Complete your membership</h3>
     <form class="auth-form grid-form" id="profileForm" novalidate>
-      <label class="field"><span>Your name</span><input name="fullName" required value="${esc(hint.name)}" autocomplete="name"></label>
-      <label class="field"><span>WhatsApp number</span><input name="phone" required inputmode="tel" value="${esc(hint.phone)}" autocomplete="tel" placeholder="e.g. 98765 43210"></label>
+      <label class="field"><span>Your name</span><input name="fullName" required value="${esc(hint.name)}" autocomplete="name" placeholder="Enter your name"></label>
       <p class="form-error" role="alert" ${error ? "" : "hidden"}>${esc(error)}</p>
-      <button class="button primary" type="submit">Activate my card</button>
+      <button class="button primary" type="submit">Create my Rewards Club card</button>
     </form>`;
   $("signOut").onclick = signOut;
   const form = $("profileForm");
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
     const body = Object.fromEntries(new FormData(form));
     setBusy(form, true);
     try {
-      const updated = await api("/api/rewards/me", { method: "POST", body });
-      toast("Your Rewards Club card is ready!");
-      renderMember(updated);
-    } catch (err) {
-      showFormError(form, err.message);
+      const created = await api("/api/rewards/me", { method: "POST", body });
+      toast("Your Rewards Club account has been created successfully!");
+      renderMember(created);
+    } catch (error) {
+      showFormError(form, authErrorMessage(error));
       setBusy(form, false);
     }
   });
@@ -307,18 +349,15 @@ async function loadRewards() {
     applyConfig();
     if (me.member) return renderMember(me);
 
-    // First sign-in after signup: create the card from the details given at signup.
     const meta = user.userMetadata || {};
-    if (!autoProfileTried && meta.full_name && meta.phone) {
+    if (!autoProfileTried && meta.full_name && user.phone) {
       autoProfileTried = true;
       try {
-        const created = await api("/api/rewards/me", {
-          method: "POST",
-          body: { fullName: meta.full_name, phone: meta.phone },
-        });
+        const created = await api("/api/rewards/me", { method: "POST", body: { fullName: meta.full_name } });
+        toast("Your Rewards Club account has been created successfully!");
         return renderMember(created);
-      } catch (err) {
-        return renderProfileForm(me, err.message);
+      } catch (error) {
+        return renderProfileForm(me, error.message);
       }
     }
     renderProfileForm(me);
@@ -342,10 +381,6 @@ async function initRewards() {
       renderCard(null);
     })
     .catch(() => {});
-  await processAuthCallback(async () => {
-    await refreshRewards();
-    $("rewards")?.scrollIntoView({ behavior: "smooth" });
-  });
   await refreshRewards();
   onAuthChange((event) => {
     if (event === "login" || event === "logout") refreshRewards();
@@ -354,7 +389,4 @@ async function initRewards() {
 
 if (panel) {
   initRewards();
-} else if (AUTH_HASH.test(location.hash)) {
-  // An email link opened a page without the Rewards card: finish it on /rewards.
-  location.replace("/rewards" + location.hash);
 }

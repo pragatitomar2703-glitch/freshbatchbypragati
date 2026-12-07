@@ -9,19 +9,12 @@
     "preview": "vite preview",
     "check": "node scripts/check.mjs",
     "test": "node scripts/check.mjs",
-    "test:local": "node tests/smoke.mjs --url http://localhost:5173 --local",
-    "test:smoke": "node tests/smoke.mjs",
-    "test:flow": "node tests/rewards-flow.mjs",
-    "package": "node scripts/package-source.mjs"
+    "test:smoke": "node tests/smoke.mjs"
   },
   "engines": {
     "node": ">=24"
   },
-  "dependencies": {
-    "@netlify/database": "^2.0.4",
-    "@netlify/identity": "^2.0.1",
-    "@netlify/server": "^0.1.6"
-  },
+  "dependencies": {},
   "devDependencies": {
     "vite": "^8.4.0"
   }

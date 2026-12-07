@@ -40,7 +40,8 @@ for (const file of pages.filter(existsSync)) {
     const path = url.split(/[?#]/)[0];
     if (routes.has(path.replace(/\/$/, "") || "/")) { passed++; continue; }
     const target = path.startsWith("/") ? join(root, path) : resolve(dirname(file), path);
-    check(existsSync(target) && statSync(target).isFile(), rel(file) + ": broken " + attr + "=\"" + url + "\"");
+    const publicTarget = path.startsWith("/") ? join(root, "public", path.slice(1)) : null;
+    check((existsSync(target) && statSync(target).isFile()) || (publicTarget && existsSync(publicTarget) && statSync(publicTarget).isFile()), rel(file) + ": broken " + attr + "=\"" + url + "\"");
   }
 }
 
@@ -68,6 +69,7 @@ check(existsSync(join(root, "src/supabase-config.js")), "Supabase frontend confi
 check(existsSync(join(root, "supabase/functions/rewards-api/index.ts")), "Supabase Edge Function source is missing");
 check(existsSync(join(root, "public/CNAME")), "GitHub Pages CNAME is missing");
 check(existsSync(join(root, "public/.nojekyll")), "GitHub Pages .nojekyll is missing");
+check(existsSync(join(root, "public/styles.css")), "Public main stylesheet is missing");
 
 const browserJs = readdirSync(join(root, "src")).filter((name) => name.endsWith(".js"))
   .map((name) => readFileSync(join(root, "src", name), "utf8")).join("\n");
@@ -85,6 +87,11 @@ if (process.argv.includes("--dist")) {
     }
   }
   check(existsSync(join(dist, "CNAME")), "Build output is missing CNAME");
+  check(existsSync(join(dist, "styles.css")), "Build output is missing the main stylesheet");
+  if (existsSync(join(dist, "styles.css"))) {
+    const css = readFileSync(join(dist, "styles.css"), "utf8");
+    check(css.length > 15000 && css.includes(".site-header") && css.includes(".hero"), "Production main stylesheet is incomplete");
+  }
 }
 
 if (failures.length) {

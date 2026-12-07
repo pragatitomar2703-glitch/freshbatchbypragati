@@ -1,98 +1,68 @@
-# Deployment: GitHub, Netlify and the custom domain
+# Deployment: GitHub, Cloudflare Pages, Supabase and GoDaddy
 
-| Setting | Value (already in `netlify.toml`; leave the dashboard fields empty or matching) |
-| --- | --- |
-| Base directory | *(empty: the repository root)* |
-| Build command | `npm run build` |
-| Publish directory | `dist` |
-| Node version | 24 (`netlify.toml` and `.nvmrc`) |
-| Production branch | `main` |
-| API | Netlify Server, `netlify/server/index.mts`, served at `/api/*` |
-| Functions directory | not used (there are no Netlify Functions) |
-| Database migrations | `netlify/database/migrations/`, applied automatically on each deploy |
-| Required environment variables | none. Optional: `REWARDS_MIN_PURCHASE` (see `.env.example`) |
+## Target setup
 
-## 1. Unpack and check the code
+- GitHub repo: \`pragatitomar2703-glitch/freshbatchbypragati\`
+- Cloudflare Pages root directory: \`fresh-batch-by-pragati\`
+- Build command: \`npm run build\`
+- Build output directory: \`dist\`
+- Node.js: 24
+- Authentication and Rewards API: Supabase project \`ursihctbpueggdbewjdh\`
+- Domain: \`thefreshbatchbypragati.com\` (GoDaddy)
 
-```bash
-unzip fresh-batch-by-pragati-complete-source.zip
-cd fresh-batch-by-pragati
-npm ci              # exact versions from package-lock.json (Node 24)
-npm run check       # repository validation
-npm run build       # optional: production build into dist/
-npm run check -- --dist
-```
+## Connect Cloudflare Pages
 
-## 2. Create the GitHub repository and push
+1. Open Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git**.
+2. Select repository \`freshbatchbypragati\`.
+3. Set production branch to \`supabase-migration\` for initial testing.
+4. Set root directory to \`fresh-batch-by-pragati\`.
+5. Set build command to \`npm run build\`, output directory to \`dist\`, and Node.js to 24.
+6. Add these build variables (both are public browser values):
+   - \`VITE_SUPABASE_URL=https://ursihctbpueggdbewjdh.supabase.co\`
+   - \`VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_SQqcuGw0HyGXKU_UJAbadw_3HmHAeAE\`
+7. Deploy. Keep the live GoDaddy DNS and Netlify project unchanged while testing.
 
-1. On github.com, choose **New repository**, for example `fresh-batch-by-pragati`. Make it **Private**, and leave README, .gitignore and licence **unticked**, so it starts empty.
-2. In the unpacked folder:
+## Configure Supabase Auth
 
-```bash
-git init
-git add .
-git commit -m "The Fresh Batch by Pragati website"
-git branch -M main
-git remote add origin https://github.com/YOUR-ACCOUNT/fresh-batch-by-pragati.git
-git push -u origin main
-```
+In Supabase Dashboard → Authentication → URL Configuration:
+- Site URL: \`https://thefreshbatchbypragati.com\`.
+- Add Redirect URLs:
+  - \`https://thefreshbatchbypragati.com/**\`
+  - \`https://www.thefreshbatchbypragati.com/**\`
+  - the exact Cloudflare Pages production hostname and the preview hostname used for testing.
+  - \`http://localhost:5173/**\` only for local development.
 
-`.gitignore` keeps `node_modules/`, `dist/`, `.env`, the local `.netlify/` folder and logs out of Git. After the push, the **Actions** tab runs the CI workflow (`.github/workflows/ci.yml`): install, check, build, check the build. It should go green.
+In Authentication → Providers → Email:
+- Enable email sign-ups.
+- Keep email confirmation enabled for production.
+- Configure custom SMTP before launch; default Supabase email sending is restricted and not intended for a public customer programme.
+- Review confirmation and password recovery templates to ensure their redirects return users to \`/rewards\`.
 
-## 3. Connect GitHub to Netlify
+## Create owner/staff access
 
-**Use the existing project** (`fancy-longma-8384e6`). That keeps the Rewards Club members, stamps, Identity users and staff roles.
+Create the owner's user through the Rewards page after the preview is deployed. The API reads staff roles only from Supabase Auth \`app_metadata.roles\` (not editable customer metadata). Assign \`admin\` using a trusted Supabase admin interface/server-side operation. Never expose service-role or secret keys in browser code, Vite variables, GitHub or chat.
 
-1. Open Manage and search for 'Repository'.
-2. Link the GitHub repository and choose the branch `main`.
-3. Netlify reads `netlify.toml`, so don't override the build settings in the dashboard.
+## Test the preview
 
-A **new** Netlify project would get an empty database and its own Identity users. Data isn't copied automatically; see DATABASE.md → "Moving data".
+- Home, menu, story, contact, redirects, 404 and admin pages load.
+- Cart quantity and total work; WhatsApp message contains selected items.
+- Create a test customer; confirm email; sign out/in; reset password.
+- Profile save creates a member code and empty six-stamp card.
+- A customer cannot access staff-only routes.
+- After owner role is assigned, test member search, add stamp, repeat guard, unique bill reference, six-stamp redemption, and void-with-reason.
+- Check browser console/network for errors. Browser requests must no longer depend on Netlify Identity or \`/api/*\`.
+- Use test accounts and test data only; do not create fake records for real customers.
 
-## 4. Deploy Previews, then production
+## Switch the domain
 
-1. Work on a branch, push it and open a pull request.
-2. Netlify builds a **Deploy Preview**, with its own copy of the database, and links it on the pull request.
-3. Check the preview using the checklist in README. Optionally run `npm run test:smoke -- --url <preview URL>`. The site's password protection must be off for that URL, or the test only sees the login page.
-4. Merge into `main`. Netlify applies any new migrations, starts the new API server and then publishes.
+Only after all tests pass:
+1. Add \`thefreshbatchbypragati.com\` and \`www\` as Cloudflare Pages custom domains.
+2. Follow Cloudflare's exact DNS instructions. In GoDaddy, change only the website records Cloudflare specifies; do not alter MX/email records.
+3. Wait for HTTPS and retest the custom domain, auth callbacks, Rewards Club and WhatsApp ordering.
+4. Keep Netlify live during DNS propagation and the rollback window.
 
-To stop `main` publishing automatically, open Manage and search for 'Lock deploys'. You can then publish an approved deploy by hand.
+## When Netlify can be removed
 
-**Source ZIP on previews.** Deploy Previews and branch deploys also publish `/fresh-batch-by-pragati-complete-source.zip`, so the packaged source can be downloaded from the preview. Production builds never include it (see `vite.config.js`).
+Disconnect Netlify only after the custom domain is serving Cloudflare Pages with HTTPS, customer sign-up/sign-in/email confirmation/password recovery pass, owner/staff actions pass against Supabase, and no required feature depends on Netlify Identity, Netlify Server or Netlify Database.
 
-## 5. Environment variables
-
-None are required. To set the optional `REWARDS_MIN_PURCHASE`, open Manage and search for 'Environment variables', and make the variable available to Functions so the API can read it. Redeploy after changing it. Never commit real values. `.env.example` lists every name, with placeholders.
-
-## 6. Custom domain: thefreshbatchbypragati.com
-
-The code needs **no changes** for the new domain. Nothing hard-codes a domain. The API uses the site URL Netlify provides, which becomes the primary domain.
-
-1. **Add the domain.** Open Manage and search for 'Domain'. Add `thefreshbatchbypragati.com` and make it the **primary domain**. Netlify adds `www.thefreshbatchbypragati.com` and redirects it to the primary domain.
-2. **Point DNS at Netlify.** Choose one:
-   - **Netlify DNS (simplest).** Let Netlify manage the domain, then at your domain registrar replace the nameservers with the four Netlify nameservers shown in the dashboard.
-   - **Keep DNS at your registrar.** Add these records:
-
-     | Type | Name | Value |
-     | --- | --- | --- |
-     | `A` | `@` (apex) | `75.2.60.5` (Netlify's load balancer; or `ALIAS`/`ANAME` to `fancy-longma-8384e6.netlify.app` if your DNS provider supports it) |
-     | `CNAME` | `www` | `fancy-longma-8384e6.netlify.app` |
-
-     Remove any older `A`, `AAAA` or `CNAME` records for `@` and `www` that point elsewhere.
-3. **HTTPS.** Netlify provisions a free Let's Encrypt certificate once DNS resolves. This usually takes minutes, and DNS changes can take up to 48 hours. Then turn on **Force HTTPS** if it isn't already on.
-4. **Make the site public.** If the project is still private (team login), customers will see a Netlify login page. Open Manage and search for 'Visibility', and make production public.
-5. **Redeploy** once the domain is primary. The API reads the site URL at deploy time.
-6. **Check** on the new domain:
-   - The pages load.
-   - `/api/rewards/config` returns JSON.
-   - A test customer can sign up and gets a confirmation email whose link opens on `thefreshbatchbypragati.com`.
-   - Staff can sign in at `/admin`.
-7. **Tell customers.** Sign-in sessions are tied to the web address, so existing members sign in once more on the new domain. Their cards and stamps are unchanged. The old `*.netlify.app` address keeps working.
-
-## 7. Rollback
-
-Every deploy is kept. To roll back, open Manage and search for 'Deploys', then publish an earlier deploy. That also rolls back the API server. Database migrations are **not** rolled back, so roll schema changes forward with a new migration.
-
-## 8. Go-live checklist
-
-See `DEPLOY-CHECKLIST.txt`.
+Disable Netlify auto-deploy first. Keep the old site available for rollback. Delete the Netlify site/resources only after the new site has been stable. Do not delete the GoDaddy domain or unrelated DNS/email records.

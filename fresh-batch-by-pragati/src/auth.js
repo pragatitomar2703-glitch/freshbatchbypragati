@@ -1,20 +1,61 @@
-// Shared Netlify Identity + API helpers for the customer and staff pages.
-import {
-  AuthError,
-  MissingIdentityError,
-  acceptInvite,
-  getUser,
-  handleAuthCallback,
-  login,
-  logout,
-  onAuthChange,
-  refreshSession,
-  requestPasswordRecovery,
-  signup,
-  updateUser,
-} from "@netlify/identity";
+// Supabase Auth + Rewards API helpers shared by the customer and staff pages.
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 
-export { getUser, login, logout, onAuthChange, requestPasswordRecovery, signup };
+const AUTH_BASE = `${SUPABASE_URL}/auth/v1`;
+const EDGE_FUNCTION = `${SUPABASE_URL}/functions/v1/rewards-api`;
+const STORAGE_KEY = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+const listeners = new Set();
+
+function emitAuth(event, session = null) {
+  for (const listener of listeners) {
+    try { listener(event, session); } catch (error) { console.error("Auth listener failed", error); }
+  }
+  window.dispatchEvent(new CustomEvent("freshbatch:auth", { detail: { event, session } }));
+}
+
+function readSession() {
+  try {
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    return value?.access_token && value?.refresh_token ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(value) {
+  if (!value?.access_token || !value?.refresh_token) return null;
+  const session = {
+    ...value,
+    expires_at: value.expires_at || Math.floor(Date.now() / 1000) + Number(value.expires_in || 3600),
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  emitAuth("login", session);
+  return session;
+}
+
+function clearSession() {
+  localStorage.removeItem(STORAGE_KEY);
+  emitAuth("logout", null);
+}
+
+async function authRequest(path, { method = "GET", body, token } = {}) {
+  const headers = { apikey: SUPABASE_PUBLISHABLE_KEY };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${AUTH_BASE}/${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.msg || data.message || data.error_description || data.error || `Authentication failed (${response.status})`);
+    error.status = response.status;
+    error.code = data.code || data.error_code;
+    throw error;
+  }
+  return data;
+}
 
 export const $ = (id) => document.getElementById(id);
 
@@ -41,63 +82,145 @@ export function toast(msg) {
   toast.timer = setTimeout(() => el.classList.remove("show"), 2800);
 }
 
-// Calls the Rewards API. The Identity session cookie is sent automatically.
-export async function api(path, { method = "GET", body } = {}) {
-  const run = () =>
-    fetch(path, {
-      method,
-      credentials: "same-origin",
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  let res = await run();
-  if (res.status === 401) {
-    const refreshed = await refreshSession().catch(() => null);
-    if (refreshed) res = await run();
-  }
-  let data = {};
+function userView(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email || "",
+    userMetadata: user.user_metadata || {},
+    appMetadata: user.app_metadata || {},
+    confirmedAt: user.email_confirmed_at || user.confirmed_at || null,
+  };
+}
+
+export async function refreshSession() {
+  const current = readSession();
+  if (!current?.refresh_token) return null;
   try {
-    data = await res.json();
-  } catch {
-    // empty body
+    const next = await authRequest("token?grant_type=refresh_token", {
+      method: "POST",
+      body: { refresh_token: current.refresh_token },
+    });
+    return saveSession(next);
+  } catch (error) {
+    if (error.status === 400 || error.status === 401) clearSession();
+    throw error;
   }
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
-    err.status = res.status;
-    err.code = data.code;
-    throw err;
+}
+
+async function currentSession() {
+  let session = readSession();
+  if (!session) return null;
+  if (Number(session.expires_at || 0) <= Math.floor(Date.now() / 1000) + 60) {
+    session = await refreshSession().catch(() => null);
   }
-  return data;
+  return session;
+}
+
+export async function getUser() {
+  const session = await currentSession();
+  if (!session) return null;
+  try {
+    const user = await authRequest("user", { token: session.access_token });
+    return userView(user);
+  } catch (error) {
+    if (error.status === 401) {
+      const renewed = await refreshSession().catch(() => null);
+      if (renewed) {
+        try { return userView(await authRequest("user", { token: renewed.access_token })); }
+        catch { clearSession(); return null; }
+      }
+      clearSession();
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function signup(email, password, metadata = {}) {
+  const redirect = new URL("/rewards", window.location.origin).toString();
+  const data = await authRequest(`signup?redirect_to=${encodeURIComponent(redirect)}`, {
+    method: "POST",
+    body: { email, password, data: metadata },
+  });
+  if (data.session) saveSession(data.session);
+  return userView(data.user) || {};
+}
+
+export async function login(email, password) {
+  const data = await authRequest("token?grant_type=password", {
+    method: "POST",
+    body: { email, password },
+  });
+  saveSession(data);
+  return userView(data.user);
+}
+
+export async function logout() {
+  const session = readSession();
+  try {
+    if (session?.access_token) {
+      await authRequest("logout", { method: "POST", token: session.access_token });
+    }
+  } finally {
+    clearSession();
+  }
+}
+
+export function onAuthChange(callback) {
+  if (typeof callback !== "function") return () => {};
+  listeners.add(callback);
+  const storageListener = (event) => {
+    if (event.key === STORAGE_KEY) callback(event.newValue ? "login" : "logout", null);
+  };
+  window.addEventListener("storage", storageListener);
+  return () => {
+    listeners.delete(callback);
+    window.removeEventListener("storage", storageListener);
+  };
+}
+
+export async function requestPasswordRecovery(email) {
+  const redirect = new URL("/rewards", window.location.origin).toString();
+  return authRequest(`recover?redirect_to=${encodeURIComponent(redirect)}`, {
+    method: "POST",
+    body: { email },
+  });
+}
+
+export async function updateUser(updates) {
+  const session = await currentSession();
+  if (!session) {
+    const error = new Error("Your session has expired. Please sign in again.");
+    error.status = 401;
+    throw error;
+  }
+  const data = await authRequest("user", {
+    method: "PUT",
+    token: session.access_token,
+    body: updates,
+  });
+  return userView(data);
 }
 
 export function authErrorMessage(error) {
-  if (error instanceof MissingIdentityError) {
-    return "Sign-in is not available right now. Please try again shortly.";
+  const message = String(error?.message || "");
+  const code = String(error?.code || "");
+  if (/email_not_confirmed|not confirmed/i.test(`${code} ${message}`)) {
+    return "Please confirm your email first — check your inbox for the confirmation link.";
   }
-  if (error instanceof AuthError) {
-    const msg = String(error.message || "");
-    if (/not confirmed/i.test(msg)) return "Please confirm your email first — check your inbox for the confirmation link.";
-    if (/invalid_grant|invalid (email|login)|password/i.test(msg) && (!error.status || error.status === 400 || error.status === 401)) {
-      return "Invalid email or password.";
-    }
-    switch (error.status) {
-      case 400:
-      case 401:
-        return "Invalid email or password.";
-      case 403:
-        return "New sign-ups are currently closed. Please contact us.";
-      case 422:
-        return /password/i.test(msg) ? "Please choose a stronger password (at least 8 characters)." : msg || "Please check your details.";
-      case 429:
-        return "Too many attempts. Please check your inbox or try again in a few minutes.";
-      default:
-        return msg || "Something went wrong. Please try again.";
-    }
+  if (/invalid login credentials|invalid_grant|invalid email or password/i.test(message) || error?.status === 401) {
+    return "Invalid email or password.";
   }
-  return error?.message || "Something went wrong. Please try again.";
+  if (/weak_password|password should be/i.test(`${code} ${message}`)) {
+    return "Please choose a stronger password (at least 8 characters).";
+  }
+  if (/signup_disabled/i.test(code) || error?.status === 403) {
+    return "New sign-ups are currently closed. Please contact us.";
+  }
+  if (error?.status === 429) return "Too many attempts. Please try again in a few minutes.";
+  return message || "Something went wrong. Please try again.";
 }
-
-// ---------- Email-link callbacks (confirmation, invite, password recovery) ----------
 
 function ensureDialog() {
   let dialog = $("authDialog");
@@ -125,8 +248,8 @@ function passwordDialog({ title, intro, submitLabel, onSubmit }) {
     </form>`;
   const form = dialog.querySelector("form");
   const errorEl = form.querySelector(".form-error");
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
     const { password, confirm } = Object.fromEntries(new FormData(form));
     errorEl.hidden = true;
     if (password !== confirm) {
@@ -139,8 +262,8 @@ function passwordDialog({ title, intro, submitLabel, onSubmit }) {
     try {
       await onSubmit(password);
       dialog.close();
-    } catch (err) {
-      errorEl.textContent = authErrorMessage(err);
+    } catch (error) {
+      errorEl.textContent = authErrorMessage(error);
       errorEl.hidden = false;
     } finally {
       button.disabled = false;
@@ -149,48 +272,70 @@ function passwordDialog({ title, intro, submitLabel, onSubmit }) {
   dialog.showModal();
 }
 
-// Must run on page load: processes #confirmation_token, #invite_token, #recovery_token, etc.
 export async function processAuthCallback(onSignedIn) {
   try {
-    const result = await handleAuthCallback();
-    if (!result) return;
-    history.replaceState(null, "", location.pathname + location.search);
-    switch (result.type) {
-      case "confirmation":
-        toast("Email confirmed — welcome to the Rewards Club!");
-        await onSignedIn?.();
-        break;
-      case "oauth":
-      case "email_change":
-        await onSignedIn?.();
-        break;
-      case "recovery":
-        passwordDialog({
-          title: "Set a new password",
-          intro: "Choose a new password for your account.",
-          submitLabel: "Save new password",
-          onSubmit: async (password) => {
-            await updateUser({ password });
-            toast("Password updated");
-            await onSignedIn?.();
-          },
-        });
-        break;
-      case "invite":
-        passwordDialog({
-          title: "Accept your invitation",
-          intro: "Create a password to activate your account.",
-          submitLabel: "Activate account",
-          onSubmit: async (password) => {
-            await acceptInvite(result.token, password);
-            toast("Account activated");
-            await onSignedIn?.();
-          },
-        });
-        break;
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const query = new URLSearchParams(window.location.search);
+    const type = hash.get("type") || query.get("type") || "";
+    const accessToken = hash.get("access_token") || query.get("access_token");
+    const refreshToken = hash.get("refresh_token") || query.get("refresh_token");
+    const tokenHash = hash.get("token_hash") || query.get("token_hash");
+
+    if (hash.get("error_description") || query.get("error_description")) {
+      throw new Error(decodeURIComponent(hash.get("error_description") || query.get("error_description")));
     }
-  } catch (err) {
-    toast(authErrorMessage(err));
+    if (tokenHash) {
+      const verified = await authRequest("verify", {
+        method: "POST",
+        body: { token_hash: tokenHash, type: type || "signup" },
+      });
+      if (verified.session) saveSession(verified.session);
+    } else if (accessToken && refreshToken) {
+      saveSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        token_type: hash.get("token_type") || "bearer",
+        expires_in: Number(hash.get("expires_in") || 3600),
+      });
+    } else if (query.get("code")) {
+      throw new Error("This email link needs a PKCE session. Please request a new confirmation or recovery email.");
+    } else {
+      return null;
+    }
+
+    history.replaceState(null, "", location.pathname);
+    if (type === "recovery") {
+      passwordDialog({
+        title: "Set a new password",
+        intro: "Choose a new password for your account.",
+        submitLabel: "Save new password",
+        onSubmit: async (password) => {
+          await updateUser({ password });
+          toast("Password updated");
+          await onSignedIn?.();
+        },
+      });
+      return { type: "recovery" };
+    }
+    if (type === "invite") {
+      passwordDialog({
+        title: "Activate your staff account",
+        intro: "Choose a password for your Fresh Batch account.",
+        submitLabel: "Activate account",
+        onSubmit: async (password) => {
+          await updateUser({ password });
+          toast("Account activated");
+          await onSignedIn?.();
+        },
+      });
+      return { type: "invite" };
+    }
+    toast("Email confirmed — welcome to the Rewards Club!");
+    await onSignedIn?.();
+    return { type: "confirmation" };
+  } catch (error) {
+    toast(authErrorMessage(error));
+    return null;
   }
 }
 
@@ -199,4 +344,33 @@ export function renderStampCircles(container, count, required = 6) {
     { length: required },
     (_, i) => `<div class="stamp ${i < count ? "filled" : ""}" aria-label="Stamp ${i + 1} ${i < count ? "collected" : "empty"}">${i < count ? "♥" : "♡"}</div>`
   ).join("");
+}
+
+export async function api(path, { method = "GET", body } = {}) {
+  const url = `${EDGE_FUNCTION}?route=${encodeURIComponent(path)}`;
+  const send = async (session) => {
+    const headers = { apikey: SUPABASE_PUBLISHABLE_KEY };
+    if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    return fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  };
+
+  let session = await currentSession().catch(() => null);
+  let response = await send(session);
+  if (response.status === 401 && session) {
+    session = await refreshSession().catch(() => null);
+    if (session) response = await send(session);
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.code = data.code;
+    throw error;
+  }
+  return data;
 }

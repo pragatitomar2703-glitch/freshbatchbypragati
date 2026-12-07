@@ -17,7 +17,7 @@ function loadCart() {
   try {
     const saved = JSON.parse(localStorage.getItem(CART_KEY) || "{}");
     return Object.fromEntries(
-      Object.entries(saved).filter(([id, q]) => productById(id) && Number.isInteger(q) && q > 0 && q < 100)
+      Object.entries(saved).filter(([id, q]) => productById(id) && Number.isInteger(q) && q >= (productById(id).minOrder || 1) && q < 100)
     );
   } catch {
     return {};
@@ -37,7 +37,7 @@ function renderProducts(filter="All"){
   grid.innerHTML=products.filter(p=>filter==="All"||p.category===filter).map(p=>`
     <article class="product-card"><div class="product-icon">${p.icon}</div><span class="category">${p.category}</span><h3>${p.name}</h3><p>${p.desc}</p><div class="product-bottom"><strong>${money(p.price)}</strong><button class="add-button" data-add="${p.id}">+ Add</button></div></article>`).join("");
 }
-function addToCart(id){cart[id]=(cart[id]||0)+1;saveCart();renderCart();toast("Added to your pre-order")}
+function addToCart(id){const min=productById(id)?.minOrder||1;cart[id]=Math.max(min,(cart[id]||0)+1);saveCart();renderCart();toast(min>1&&cart[id]===min?"Minimum order of 2 added":"Added to your pre-order")}
 function renderCart(){
   const entries=Object.entries(cart).filter(([_,q])=>q>0);
   $("cartCount").textContent=entries.reduce((s,[_,q])=>s+q,0);
@@ -48,7 +48,7 @@ function renderCart(){
 function openCart(){ $("cartDrawer").classList.add("open");$("cartBackdrop").classList.add("show") }
 function closeCart(){ $("cartDrawer").classList.remove("open");$("cartBackdrop").classList.remove("show") }
 $("productGrid")?.addEventListener("click",e=>{const b=e.target.closest("[data-add]");if(b)addToCart(b.dataset.add)});
-$("cartItems").addEventListener("click",e=>{const b=e.target.closest("[data-qty]");if(!b)return;const id=b.dataset.qty;cart[id]=Math.max(0,(cart[id]||0)+Number(b.dataset.delta));if(!cart[id])delete cart[id];saveCart();renderCart()});
+$("cartItems").addEventListener("click",e=>{const b=e.target.closest("[data-qty]");if(!b)return;const id=b.dataset.qty;const min=productById(id)?.minOrder||1;const next=(cart[id]||0)+Number(b.dataset.delta);if(next<min)delete cart[id];else cart[id]=next;saveCart();renderCart()});
 $("filters")?.addEventListener("click",e=>{const b=e.target.closest("[data-filter]");if(!b)return;document.querySelectorAll(".filter").forEach(x=>x.classList.toggle("active",x===b));renderProducts(b.dataset.filter)});
 $("openCart").onclick=openCart;$("closeCart").onclick=closeCart;$("cartBackdrop").onclick=closeCart;
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeCart()});

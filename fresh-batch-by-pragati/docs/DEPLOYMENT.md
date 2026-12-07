@@ -1,98 +1,74 @@
-# Deployment: GitHub, Netlify and the custom domain
+# Production deployment: GitHub Pages, Supabase and GoDaddy
 
-| Setting | Value (already in `netlify.toml`; leave the dashboard fields empty or matching) |
-| --- | --- |
-| Base directory | *(empty: the repository root)* |
-| Build command | `npm run build` |
-| Publish directory | `dist` |
-| Node version | 24 (`netlify.toml` and `.nvmrc`) |
-| Production branch | `main` |
-| API | Netlify Server, `netlify/server/index.mts`, served at `/api/*` |
-| Functions directory | not used (there are no Netlify Functions) |
-| Database migrations | `netlify/database/migrations/`, applied automatically on each deploy |
-| Required environment variables | none. Optional: `REWARDS_MIN_PURCHASE` (see `.env.example`) |
+## 1. GitHub Pages
 
-## 1. Unpack and check the code
+Repository: \`pragatitomar2703-glitch/freshbatchbypragati\`.
 
-```bash
-unzip fresh-batch-by-pragati-complete-source.zip
-cd fresh-batch-by-pragati
-npm ci              # exact versions from package-lock.json (Node 24)
-npm run check       # repository validation
-npm run build       # optional: production build into dist/
-npm run check -- --dist
-```
+1. In GitHub, open **Settings → Pages**.
+2. Under **Build and deployment → Source**, select **GitHub Actions**.
+3. Save the setting.
+4. Under **Custom domain**, enter \`thefreshbatchbypragati.com\` and save.
+5. The workflow in \`.github/workflows/deploy-pages.yml\` builds the app from \`fresh-batch-by-pragati/\` and publishes its \`dist/\` folder. It deploys from \`main\` only.
 
-## 2. Create the GitHub repository and push
+The app must be built from its subfolder; setting the repository root as the Vite base is correct after the apex custom domain is attached. The workflow does not expose any Supabase server secret to the browser.
 
-1. On github.com, choose **New repository**, for example `fresh-batch-by-pragati`. Make it **Private**, and leave README, .gitignore and licence **unticked**, so it starts empty.
-2. In the unpacked folder:
+## 2. GoDaddy DNS
 
-```bash
-git init
-git add .
-git commit -m "The Fresh Batch by Pragati website"
-git branch -M main
-git remote add origin https://github.com/YOUR-ACCOUNT/fresh-batch-by-pragati.git
-git push -u origin main
-```
+After adding the custom domain in GitHub Pages, open GoDaddy → **My Products → Domains → thefreshbatchbypragati.com → DNS → Manage DNS**.
 
-`.gitignore` keeps `node_modules/`, `dist/`, `.env`, the local `.netlify/` folder and logs out of Git. After the push, the **Actions** tab runs the CI workflow (`.github/workflows/ci.yml`): install, check, build, check the build. It should go green.
+Replace only website records that point to the old Netlify host. Do not remove MX, TXT, SPF, DKIM, DMARC or email records.
 
-## 3. Connect GitHub to Netlify
+Set the apex records:
 
-**Use the existing project** (`fancy-longma-8384e6`). That keeps the Rewards Club members, stamps, Identity users and staff roles.
+| Type | Name | Value | TTL |
+|---|---|---|---|
+| A | @ | 185.199.108.153 | 1 hour |
+| A | @ | 185.199.109.153 | 1 hour |
+| A | @ | 185.199.110.153 | 1 hour |
+| A | @ | 185.199.111.153 | 1 hour |
+| CNAME | www | pragatitomar2703-glitch.github.io | 1 hour |
 
-1. Open Manage and search for 'Repository'.
-2. Link the GitHub repository and choose the branch `main`.
-3. Netlify reads `netlify.toml`, so don't override the build settings in the dashboard.
+Remove conflicting old Netlify A/CNAME records for \`@\` and \`www\` only after GitHub Pages has accepted the custom domain and the first Pages deployment is ready. GitHub recommends setting both apex and www DNS records. DNS propagation can take time; leave the old Netlify site available for rollback.
 
-A **new** Netlify project would get an empty database and its own Identity users. Data isn't copied automatically; see DATABASE.md → "Moving data".
+The \`public/CNAME\` file is included in the build output, but GitHub's repository Pages setting still needs to be set explicitly.
 
-## 4. Deploy Previews, then production
+## 3. Supabase Auth configuration
 
-1. Work on a branch, push it and open a pull request.
-2. Netlify builds a **Deploy Preview**, with its own copy of the database, and links it on the pull request.
-3. Check the preview using the checklist in README. Optionally run `npm run test:smoke -- --url <preview URL>`. The site's password protection must be off for that URL, or the test only sees the login page.
-4. Merge into `main`. Netlify applies any new migrations, starts the new API server and then publishes.
+In Supabase Dashboard → Authentication → URL Configuration:
+- Site URL: \`https://thefreshbatchbypragati.com\`.
+- Add allowed Redirect URLs:
+  - \`https://thefreshbatchbypragati.com/**\`
+  - \`https://www.thefreshbatchbypragati.com/**\`
+  - The GitHub Pages preview URL if it is used for testing.
+  - \`http://localhost:5173/**\` only for local development.
 
-To stop `main` publishing automatically, open Manage and search for 'Lock deploys'. You can then publish an approved deploy by hand.
+In Authentication → Providers → Email:
+- Enable email sign-ups.
+- Keep email confirmation enabled.
+- Configure a custom SMTP service before allowing public customer registration.
+- Check the confirmation and password-recovery email templates so links return to \`/rewards\`.
 
-**Source ZIP on previews.** Deploy Previews and branch deploys also publish `/fresh-batch-by-pragati-complete-source.zip`, so the packaged source can be downloaded from the preview. Production builds never include it (see `vite.config.js`).
+The built-in Supabase email service is for testing and is restricted to pre-authorized team recipients with a low send limit; it is not suitable for public customer sign-ups.
 
-## 5. Environment variables
+## 4. Owner and staff access
 
-None are required. To set the optional `REWARDS_MIN_PURCHASE`, open Manage and search for 'Environment variables', and make the variable available to Functions so the API can read it. Redeploy after changing it. Never commit real values. `.env.example` lists every name, with placeholders.
+Create the owner's account through the Rewards page after the GitHub Pages preview/production site is available. The API reads staff roles only from Supabase Auth \`app_metadata.roles\`, never customer-editable \`user_metadata\`. The owner must be assigned the \`admin\` role through trusted Supabase admin tooling. Do not put a service-role or secret key in browser code, GitHub or chat.
 
-## 6. Custom domain: thefreshbatchbypragati.com
+## 5. Post-deployment tests
 
-The code needs **no changes** for the new domain. Nothing hard-codes a domain. The API uses the site URL Netlify provides, which becomes the primary domain.
+- Home, menu, story, contact, admin and 404 pages render.
+- Product filters work; cart totals and quantities are correct.
+- WhatsApp order message contains selected products and totals.
+- Customer can register, receive/confirm email, sign in and sign out.
+- Profile setup creates one member record and a six-stamp card.
+- Password recovery email resets a password.
+- A customer cannot read or modify staff-only data.
+- After owner role is configured, member search, stamp issue, duplicate bill protection, 60-second repeat confirmation, six-stamp redemption and void-with-reason all pass.
+- Check browser console and network requests for errors.
+- Confirm the site and all auth callbacks use the custom domain.
 
-1. **Add the domain.** Open Manage and search for 'Domain'. Add `thefreshbatchbypragati.com` and make it the **primary domain**. Netlify adds `www.thefreshbatchbypragati.com` and redirects it to the primary domain.
-2. **Point DNS at Netlify.** Choose one:
-   - **Netlify DNS (simplest).** Let Netlify manage the domain, then at your domain registrar replace the nameservers with the four Netlify nameservers shown in the dashboard.
-   - **Keep DNS at your registrar.** Add these records:
+The Rewards tables are empty, so there is no existing customer membership data to migrate.
 
-     | Type | Name | Value |
-     | --- | --- | --- |
-     | `A` | `@` (apex) | `75.2.60.5` (Netlify's load balancer; or `ALIAS`/`ANAME` to `fancy-longma-8384e6.netlify.app` if your DNS provider supports it) |
-     | `CNAME` | `www` | `fancy-longma-8384e6.netlify.app` |
+## 6. Remove Netlify only after a stable cutover
 
-     Remove any older `A`, `AAAA` or `CNAME` records for `@` and `www` that point elsewhere.
-3. **HTTPS.** Netlify provisions a free Let's Encrypt certificate once DNS resolves. This usually takes minutes, and DNS changes can take up to 48 hours. Then turn on **Force HTTPS** if it isn't already on.
-4. **Make the site public.** If the project is still private (team login), customers will see a Netlify login page. Open Manage and search for 'Visibility', and make production public.
-5. **Redeploy** once the domain is primary. The API reads the site URL at deploy time.
-6. **Check** on the new domain:
-   - The pages load.
-   - `/api/rewards/config` returns JSON.
-   - A test customer can sign up and gets a confirmation email whose link opens on `thefreshbatchbypragati.com`.
-   - Staff can sign in at `/admin`.
-7. **Tell customers.** Sign-in sessions are tied to the web address, so existing members sign in once more on the new domain. Their cards and stamps are unchanged. The old `*.netlify.app` address keeps working.
-
-## 7. Rollback
-
-Every deploy is kept. To roll back, open Manage and search for 'Deploys', then publish an earlier deploy. That also rolls back the API server. Database migrations are **not** rolled back, so roll schema changes forward with a new migration.
-
-## 8. Go-live checklist
-
-See `DEPLOY-CHECKLIST.txt`.
+Netlify is safe to disconnect only when GitHub Pages serves the custom domain with HTTPS, all Supabase auth and Rewards flows pass, and the domain no longer points to Netlify. Disable Netlify auto-deploy first, retain the site during the rollback window, then delete the Netlify project/resources later. Keep the GoDaddy domain and mail-related DNS records.

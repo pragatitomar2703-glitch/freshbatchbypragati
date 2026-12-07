@@ -67,10 +67,10 @@ export const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { max
 export const formatDate = (iso) =>
   new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
-export function formatPhone(digits) {
-  const d = String(digits || "");
-  if (d.length === 12 && d.startsWith("91")) return `+91 ${d.slice(2, 7)} ${d.slice(7)}`;
-  return d ? `+${d}` : "";
+export function formatPhone(value) {
+  let digits = String(value || "").replace(/^\+/, "");
+  if (digits.length === 12 && digits.startsWith("91")) return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  return digits ? `+${digits}` : "";
 }
 
 export function toast(msg) {
@@ -87,6 +87,7 @@ function userView(user) {
   return {
     id: user.id,
     email: user.email || "",
+    phone: user.phone || "",
     userMetadata: user.user_metadata || {},
     appMetadata: user.app_metadata || {},
     confirmedAt: user.email_confirmed_at || user.confirmed_at || null,
@@ -135,6 +136,44 @@ export async function getUser() {
     }
     throw error;
   }
+}
+
+export function normalizePhoneNumber(value) {
+  const raw = String(value ?? "").trim();
+  let digits = raw.replace(/\D/g, "");
+  if (!raw.startsWith("+") && digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);
+  if (!raw.startsWith("+") && digits.length === 10) digits = "91" + digits;
+  if (digits.length < 11 || digits.length > 15) {
+    const error = new Error("Enter a valid mobile number with country code, for example +91 98765 43210.");
+    error.code = "invalid_phone";
+    throw error;
+  }
+  return "+" + digits;
+}
+
+export async function requestPhoneOtp(phone, { fullName = "", createUser = true } = {}) {
+  const normalized = normalizePhoneNumber(phone);
+  const body = { phone: normalized, create_user: Boolean(createUser), channel: "sms" };
+  if (String(fullName).trim()) body.data = { full_name: String(fullName).trim().slice(0, 80) };
+  await authRequest("otp", { method: "POST", body });
+  return normalized;
+}
+
+export async function verifyPhoneOtp(phone, token) {
+  const normalized = normalizePhoneNumber(phone);
+  const code = String(token ?? "").replace(/\D/g, "");
+  if (!/^\d{6}$/.test(code)) {
+    const error = new Error("Enter the 6-digit code sent to your mobile number.");
+    error.code = "invalid_otp";
+    throw error;
+  }
+  const data = await authRequest("verify", {
+    method: "POST",
+    body: { phone: normalized, token: code, type: "sms" },
+  });
+  if (!data.session) throw new Error("The code was accepted but no login session was returned. Please request a new code.");
+  saveSession(data.session);
+  return userView(data.user);
 }
 
 export async function signup(email, password, metadata = {}) {
@@ -206,6 +245,9 @@ export async function updateUser(updates) {
 export function authErrorMessage(error) {
   const message = String(error?.message || "");
   const code = String(error?.code || "");
+  if (/otp_expired|invalid_otp|token.*(invalid|expired)|invalid.*otp/i.test(`${code} ${message}`)) return "That code is invalid or expired. Request a new SMS code and try again.";
+  if (/sms.*(provider|send)|phone.*(disabled|not enabled)/i.test(`${code} ${message}`)) return "SMS verification is not configured yet. Please contact Fresh Batch support.";
+  if (code === "invalid_phone") return message;
   if (/email_not_confirmed|not confirmed/i.test(`${code} ${message}`)) {
     return "Please confirm your email first — check your inbox for the confirmation link.";
   }

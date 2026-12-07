@@ -65,12 +65,22 @@ for (const name of ["@netlify/identity", "@netlify/database", "@netlify/server"]
 const authSource = readFileSync(join(root, "src/auth.js"), "utf8");
 check(authSource.includes("/functions/v1/rewards-api"), "Rewards API must call the Supabase Edge Function");
 check(authSource.includes("auth/v1"), "Authentication must use Supabase Auth");
+check(authSource.includes('authRequest("otp"'), "Customer phone OTP request must use Supabase Auth OTP endpoint");
+check(authSource.includes('authRequest("verify"'), "Customer phone OTP verification must use Supabase Auth verify endpoint");
+check(authSource.includes('type: "sms"'), "Customer OTP must use SMS verification");
 check(existsSync(join(root, "src/supabase-config.js")), "Supabase frontend config is missing");
 check(existsSync(join(root, "supabase/functions/rewards-api/index.ts")), "Supabase Edge Function source is missing");
 check(existsSync(join(root, "public/CNAME")), "GitHub Pages CNAME is missing");
 check(existsSync(join(root, "public/.nojekyll")), "GitHub Pages .nojekyll is missing");
 check(existsSync(join(root, "public/styles.css")), "Public main stylesheet is missing");
 
+const rewardsUi = readFileSync(join(root, "partials/sections/rewards.html"), "utf8");
+check(!/type="email"|name="email"|name="password"/i.test(rewardsUi), "Customer Rewards Club UI must not request email or password");
+const customerJs = readFileSync(join(root, "src/main.js"), "utf8");
+check(customerJs.includes("requestPhoneOtp") && customerJs.includes("verifyPhoneOtp"), "Customer Rewards Club must support SMS OTP login");
+check(!/requestPasswordRecovery|forgotPassword|name="password"|type="email"/i.test(customerJs), "Customer Rewards Club browser flow must not request email or password");
+const adminJs = readFileSync(join(root, "src/admin.js"), "utf8");
+check(adminJs.includes("New member joined") && adminJs.includes("setInterval"), "Admin dashboard must show and refresh new-member notifications");
 const browserJs = readdirSync(join(root, "src")).filter((name) => name.endsWith(".js"))
   .map((name) => readFileSync(join(root, "src", name), "utf8")).join("\n");
 check(!/sb_secret_|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(browserJs), "Server-only Supabase key found in browser code");

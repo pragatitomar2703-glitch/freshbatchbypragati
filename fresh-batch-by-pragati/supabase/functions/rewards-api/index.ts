@@ -9,9 +9,11 @@ const SERVICE_KEY = SECRET_KEYS.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_K
 const MIN_PURCHASE = Math.max(0, Number(Deno.env.get("REWARDS_MIN_PURCHASE") ?? 0) || 0);
 const STAMPS_REQUIRED = 6;
 const headers = {
-  "Access-Control-Allow-Origin": "*",
+  // The production site uses the apex domain; www is redirected to apex by GitHub Pages.
+  "Access-Control-Allow-Origin": "https://thefreshbatchbypragati.com",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Vary": "Origin",
   "Cache-Control": "no-store",
 };
 const db = SUPABASE_URL && SERVICE_KEY ? createClient(SUPABASE_URL, SERVICE_KEY, {

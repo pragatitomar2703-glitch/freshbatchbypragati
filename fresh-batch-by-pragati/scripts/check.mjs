@@ -1,4 +1,4 @@
-// Source validation for The Fresh Batch by Pragati (Cloudflare Pages + Supabase).
+// Source validation for The Fresh Batch by Pragati (GitHub Pages + Supabase).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -63,15 +63,15 @@ for (const name of ["@netlify/identity", "@netlify/database", "@netlify/server"]
 }
 const authSource = readFileSync(join(root, "src/auth.js"), "utf8");
 check(authSource.includes("/functions/v1/rewards-api"), "Rewards API must call the Supabase Edge Function");
-check(authSource.includes("auth/v1"), "Customer and staff authentication must use Supabase Auth");
-check(existsSync(join(root, "src/supabase-config.js")), "src/supabase-config.js is missing");
+check(authSource.includes("auth/v1"), "Authentication must use Supabase Auth");
+check(existsSync(join(root, "src/supabase-config.js")), "Supabase frontend config is missing");
 check(existsSync(join(root, "supabase/functions/rewards-api/index.ts")), "Supabase Edge Function source is missing");
-check(existsSync(join(root, "public/_redirects")), "Cloudflare Pages _redirects is missing");
-check(existsSync(join(root, "public/_headers")), "Cloudflare Pages _headers is missing");
+check(existsSync(join(root, "public/CNAME")), "GitHub Pages CNAME is missing");
+check(existsSync(join(root, "public/.nojekyll")), "GitHub Pages .nojekyll is missing");
 
 const browserJs = readdirSync(join(root, "src")).filter((name) => name.endsWith(".js"))
   .map((name) => readFileSync(join(root, "src", name), "utf8")).join("\n");
-check(!/sb_secret_|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(browserJs), "A server-only Supabase key appears in browser code");
+check(!/sb_secret_|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(browserJs), "Server-only Supabase key found in browser code");
 
 if (process.argv.includes("--dist")) {
   const dist = join(root, "dist");
@@ -81,9 +81,10 @@ if (process.argv.includes("--dist")) {
     check(existsSync(output), "Build output missing dist/" + rel(file));
     if (existsSync(output)) {
       const html = readFileSync(output, "utf8");
-      check(!html.includes("@include"), "dist/" + rel(file) + " contains an unprocessed include");
+      check(!html.includes("@include"), "dist/" + rel(file) + " contains unprocessed HTML includes");
     }
   }
+  check(existsSync(join(dist, "CNAME")), "Build output is missing CNAME");
 }
 
 if (failures.length) {

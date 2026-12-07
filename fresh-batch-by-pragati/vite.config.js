@@ -16,32 +16,32 @@ const pages = {
 
 function htmlIncludes() {
   const include = (html, depth = 0) =>
-    html.replace(/<!--\\s*@include\\s+([\\w/-]+)\\s*-->/g, (_, name) => {
-      if (depth > 5) throw new Error(`Include nesting too deep at "${name}"`);
-      return include(readFileSync(resolve(root, "partials", `${name}.html`), "utf8"), depth + 1);
+    html.replace(/<!--\s*@include\s+([\w/-]+)\s*-->/g, (_, name) => {
+      if (depth > 5) throw new Error("Include nesting too deep at \"" + name + "\"");
+      return include(readFileSync(resolve(root, "partials", name + ".html"), "utf8"), depth + 1);
     });
   return {
     name: "fresh-batch-html-includes",
     transformIndexHtml: {
       order: "pre",
       handler(html) {
-        const page = html.match(/<body[^>]*\\bdata-page="([^"]+)"/)?.[1];
+        const page = html.match(/<body[^>]*\bdata-page="([^"]+)"/)?.[1];
         let out = include(html);
-        if (page) out = out.replace(new RegExp(`(<a [^>]*data-page="${page}")>`), `$1 aria-current="page">`);
+        if (page) out = out.replace(new RegExp('(<a [^>]*data-page="' + page + '")>'), '$1 aria-current="page">');
         return out;
       },
     },
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         const [path, query = ""] = (req.url ?? "").split("?");
-        if (/^\\/[\\w-]+$/.test(path) && Object.values(pages).includes(`${path.slice(1)}/index.html`)) {
-          req.url = `${path}/${query ? `?${query}` : ""}`;
+        if (/^\/[\w-]+$/.test(path) && Object.values(pages).includes(path.slice(1) + "/index.html")) {
+          req.url = path + "/" + (query ? "?" + query : "");
         }
         next();
       });
     },
     handleHotUpdate({ file, server }) {
-      if (file.includes(`${resolve(root, "partials")}`)) server.ws.send({ type: "full-reload" });
+      if (file.includes(resolve(root, "partials"))) server.ws.send({ type: "full-reload" });
     },
   };
 }

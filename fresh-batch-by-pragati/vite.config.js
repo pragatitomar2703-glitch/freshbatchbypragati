@@ -9,7 +9,12 @@ const pages = {
   rewards: "rewards/index.html",
   story: "our-story/index.html",
   contact: "contact/index.html",
-  admin: "admin.html",
+  admin: "admin/index.html",
+  adminFile: "admin.html",
+  aboutAlias: "about/index.html",
+  storyAlias: "story/index.html",
+  rewardsAlias: "rewards-club/index.html",
+  orderAlias: "order/index.html",
   notFound: "404.html",
 };
 

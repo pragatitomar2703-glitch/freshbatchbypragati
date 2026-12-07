@@ -11,18 +11,18 @@ let passed = 0;
 const check = (ok, message) => (ok ? passed++ : failures.push(message));
 const pages = Object.values(viteConfig.build.rolldownOptions.input);
 
-for (const file of pages) check(existsSync(file), `Missing page: ${rel(file)}`);
+for (const file of pages) check(existsSync(file), "Missing page: " + rel(file));
 
 const routes = new Set(["/"]);
 for (const file of pages) {
-  const route = "/" + rel(file).replace(/\\\\/g, "/").replace(/(^|\\/)index\\.html$/, "").replace(/\\.html$/, "");
-  routes.add(route === "/" ? "/" : route.replace(/\\/$/, ""));
+  const route = "/" + rel(file).replace(/\\/g, "/").replace(/(^|\/)index\.html$/, "").replace(/\.html$/, "");
+  routes.add(route === "/" ? "/" : route.replace(/\/$/, ""));
 }
 
-const expand = (html, from) => html.replace(/<!--\\s*@include\\s+([\\w/-]+)\\s*-->/g, (_, name) => {
-  const target = join(root, "partials", `${name}.html`);
+const expand = (html, from) => html.replace(/<!--\s*@include\s+([\w/-]+)\s*-->/g, (_, name) => {
+  const target = join(root, "partials", name + ".html");
   if (!existsSync(target)) {
-    failures.push(`${rel(from)} includes missing partials/${name}.html`);
+    failures.push(rel(from) + " includes missing partials/" + name + ".html");
     return "";
   }
   passed++;
@@ -31,21 +31,21 @@ const expand = (html, from) => html.replace(/<!--\\s*@include\\s+([\\w/-]+)\\s*-
 
 for (const file of pages.filter(existsSync)) {
   const html = expand(readFileSync(file, "utf8"), file);
-  check(/<title>[^<]{5,}<\\/title>/.test(html), `${rel(file)} has no page title`);
-  check(/<meta name="viewport"/.test(html), `${rel(file)} has no viewport tag`);
-  const ids = [...html.matchAll(/\\sid="([^"]+)"/g)].map((m) => m[1]);
-  check(new Set(ids).size === ids.length, `${rel(file)} has duplicate element IDs`);
-  for (const [, attr, url] of html.matchAll(/\\s(href|src)="([^"]+)"/g)) {
+  check(/<title>[^<]{5,}<\/title>/.test(html), rel(file) + " has no page title");
+  check(/<meta name="viewport"/.test(html), rel(file) + " has no viewport tag");
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  check(new Set(ids).size === ids.length, rel(file) + " has duplicate element IDs");
+  for (const [, attr, url] of html.matchAll(/\s(href|src)="([^"]+)"/g)) {
     if (/^(https?:|mailto:|tel:|#|data:)/.test(url)) continue;
     const path = url.split(/[?#]/)[0];
-    if (routes.has(path.replace(/\\/$/, "") || "/")) { passed++; continue; }
+    if (routes.has(path.replace(/\/$/, "") || "/")) { passed++; continue; }
     const target = path.startsWith("/") ? join(root, path) : resolve(dirname(file), path);
-    check(existsSync(target) && statSync(target).isFile(), `${rel(file)}: broken ${attr}="${url}"`);
+    check(existsSync(target) && statSync(target).isFile(), rel(file) + ": broken " + attr + "=\"" + url + "\"");
   }
 }
 
 for (const asset of ["assets/fresh-batch-logo.jpg", "assets/brand-menu-banner.png", "assets/thank-you-card.png"]) {
-  check(existsSync(join(root, asset)), `Missing brand asset: ${asset}`);
+  check(existsSync(join(root, asset)), "Missing brand asset: " + asset);
 }
 
 for (const file of readdirSync(join(root, "src")).filter((name) => name.endsWith(".js"))) {
@@ -53,13 +53,13 @@ for (const file of readdirSync(join(root, "src")).filter((name) => name.endsWith
     execFileSync(process.execPath, ["--check", join(root, "src", file)], { stdio: "pipe" });
     passed++;
   } catch (error) {
-    failures.push(`Syntax error in src/${file}: ${error.stderr}`);
+    failures.push("Syntax error in src/" + file + ": " + error.stderr);
   }
 }
 
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 for (const name of ["@netlify/identity", "@netlify/database", "@netlify/server"]) {
-  check(!pkg.dependencies?.[name] && !pkg.devDependencies?.[name], `Legacy Netlify package still configured: ${name}`);
+  check(!pkg.dependencies?.[name] && !pkg.devDependencies?.[name], "Legacy Netlify package still configured: " + name);
 }
 const authSource = readFileSync(join(root, "src/auth.js"), "utf8");
 check(authSource.includes("/functions/v1/rewards-api"), "Rewards API must call the Supabase Edge Function");
@@ -70,7 +70,7 @@ check(existsSync(join(root, "public/_redirects")), "Cloudflare Pages _redirects 
 check(existsSync(join(root, "public/_headers")), "Cloudflare Pages _headers is missing");
 
 const browserJs = readdirSync(join(root, "src")).filter((name) => name.endsWith(".js"))
-  .map((name) => readFileSync(join(root, "src", name), "utf8")).join("\\n");
+  .map((name) => readFileSync(join(root, "src", name), "utf8")).join("\n");
 check(!/sb_secret_|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(browserJs), "A server-only Supabase key appears in browser code");
 
 if (process.argv.includes("--dist")) {
@@ -78,16 +78,16 @@ if (process.argv.includes("--dist")) {
   check(existsSync(dist), "dist/ missing: run npm run build first");
   for (const file of pages) {
     const output = join(dist, rel(file));
-    check(existsSync(output), `Build output missing dist/${rel(file)}`);
+    check(existsSync(output), "Build output missing dist/" + rel(file));
     if (existsSync(output)) {
       const html = readFileSync(output, "utf8");
-      check(!html.includes("@include"), `dist/${rel(file)} contains an unprocessed include`);
+      check(!html.includes("@include"), "dist/" + rel(file) + " contains an unprocessed include");
     }
   }
 }
 
 if (failures.length) {
-  console.error(`✖ ${failures.length} issue(s), ${passed} checks passed:\\n` + failures.map((x) => ` - ${x}`).join("\\n"));
+  console.error("✖ " + failures.length + " issue(s), " + passed + " checks passed:\n" + failures.map((x) => " - " + x).join("\n"));
   process.exit(1);
 }
-console.log(`✔ All ${passed} checks passed${process.argv.includes("--dist") ? " (including dist)" : ""}.`);
+console.log("✔ All " + passed + " checks passed" + (process.argv.includes("--dist") ? " (including dist)" : "") + ".");

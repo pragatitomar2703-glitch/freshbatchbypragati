@@ -91,7 +91,7 @@ async function counts(id: number) {
 }
 function memberView(r: any, c: any) {
   return {
-    id: r.id, identityId: r.identity_id, email: r.email, fullName: r.full_name,
+    id: r.id, identityId: r.identity_id, fullName: r.full_name,
     phone: r.phone, memberCode: r.member_code, createdAt: r.created_at,
     activeStamps: c.active, lifetimeStamps: c.lifetime, rewardsRedeemed: c.redeemed,
   };
@@ -138,29 +138,26 @@ async function getMe(req: Request) {
 }
 async function saveMe(req: Request) {
   const u = await userFromRequest(req);
+  if (!u.phone || !u.phone_confirmed_at) throw new HttpError(403, "Please verify your mobile number by SMS before creating a Rewards Club account.");
   const b = await req.json().catch(() => { throw new HttpError(400, "Invalid request body."); });
   const name = clean(b?.fullName, 80);
   if (name.length < 2) throw new HttpError(422, "Please enter your name.");
-  const phone = phoneNumber(b?.phone);
-  const email = String(u.email ?? "").trim().toLowerCase();
-  if (!email) throw new HttpError(422, "Your account needs a confirmed email address.");
+  const phone = phoneNumber(u.phone);
   const { data: taken, error: te } = await db!.from("reward_members").select("identity_id").eq("phone", phone).maybeSingle();
   if (te) throw te;
   if (taken && taken.identity_id !== u.id) throw new HttpError(409, "This mobile number is already linked to another Rewards Club account. Please contact us.");
   const existing = await memberByIdentity(u.id);
   if (existing) {
-    const { error } = await db!.from("reward_members").update({ full_name: name, phone, email, updated_at: new Date().toISOString() }).eq("identity_id", u.id);
+    const { error } = await db!.from("reward_members").update({ full_name: name, phone, updated_at: new Date().toISOString() }).eq("identity_id", u.id);
     if (error?.code === "23505") throw new HttpError(409, "This mobile number is already linked to another Rewards Club account.");
     if (error) throw error;
   } else {
     let done = false;
     for (let i = 0; i < 5 && !done; i++) {
-      const { error } = await db!.from("reward_members").insert({
-        identity_id: u.id, email, full_name: name, phone, member_code: memberCode(),
-      });
+      const { error } = await db!.from("reward_members").insert({ identity_id: u.id, full_name: name, phone, member_code: memberCode() });
       if (!error) done = true;
       else if (error.code === "23505" && String(error.message).includes("member_code")) continue;
-      else if (error.code === "23505") throw new HttpError(409, "This mobile number or account is already linked to another Rewards Club membership.");
+      else if (error.code === "23505") throw new HttpError(409, "This mobile number is already linked to another Rewards Club membership.");
       else throw error;
     }
     if (!done) throw new HttpError(500, "Could not create your membership. Please try again.");
@@ -169,7 +166,7 @@ async function saveMe(req: Request) {
 }
 async function adminMe(req: Request) {
   const u = await staffFromRequest(req);
-  return json({ email: u.email ?? "", name: u.name, roles: u.roles, config: config() });
+  return json({ id: u.id, email: u.email ?? "", name: u.name, roles: u.roles, config: config() });
 }
 async function searchMembers(req: Request, route: URL) {
   await staffFromRequest(req);
@@ -183,7 +180,6 @@ async function searchMembers(req: Request, route: URL) {
   const tasks: PromiseLike<any>[] = [
     db!.from("reward_members").select("*").ilike("member_code", q.includes("-") ? q : "FB-" + q).limit(20),
     db!.from("reward_members").select("*").ilike("full_name", "%" + text + "%").limit(20),
-    db!.from("reward_members").select("*").ilike("email", "%" + text + "%").limit(20),
   ];
   const digits = q.replace(/\D/g, "");
   if (digits.length >= 4) tasks.push(db!.from("reward_members").select("*").ilike("phone", "%" + digits + "%").limit(20));
@@ -250,14 +246,19 @@ async function recentActivity(req: Request) {
     db!.from("reward_members").select("id", { count: "exact", head: true }),
     db!.from("reward_stamps").select("id", { count: "exact", head: true }).is("voided_at", null).gt("created_at", since),
     db!.from("reward_redemptions").select("id", { count: "exact", head: true }).gt("created_at", since),
+    db!.from("reward_members").select("id,full_name,phone,member_code,created_at", { count: "exact" }).gt("created_at", since).order("created_at", { ascending: false }).limit(30),
   ]);
-  for (const r of results) if (r.error) throw r.error;
-  const ids = [...new Set([...(results[0].data ?? []).map((x: any) => x.member_id), ...(results[1].data ?? []).map((x: any) => x.member_id)])];
+  for (const result of results) if (result.error) throw result.error;
+  const ids = [...new Set([
+    ...(results[0].data ?? []).map((x: any) => x.member_id),
+    ...(results[1].data ?? []).map((x: any) => x.member_id),
+    ...(results[5].data ?? []).map((x: any) => x.id),
+  ])];
   const map = new Map<number, any>();
   if (ids.length) {
-    const { data, error } = await db!.from("reward_members").select("id,full_name,member_code").in("id", ids);
+    const { data, error } = await db!.from("reward_members").select("id,full_name,member_code,phone").in("id", ids);
     if (error) throw error;
-    for (const r of data ?? []) map.set(r.id, r);
+    for (const row of data ?? []) map.set(row.id, row);
   }
   const activity = [
     ...(results[0].data ?? []).map((x: any) => ({
@@ -270,6 +271,10 @@ async function recentActivity(req: Request) {
       staffEmail: x.staff_email, voidedAt: null, memberId: x.member_id,
       memberName: map.get(x.member_id)?.full_name ?? "Member", memberCode: map.get(x.member_id)?.member_code ?? "",
     })),
+    ...(results[5].data ?? []).map((x: any) => ({
+      type: "member_joined", id: x.id, memberId: x.id, createdAt: x.created_at,
+      memberName: x.full_name, memberCode: x.member_code, phone: x.phone,
+    })),
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 30);
   return json({
     activity,
@@ -277,6 +282,7 @@ async function recentActivity(req: Request) {
       members: results[2].count ?? 0,
       stamps30d: results[3].count ?? 0,
       redemptions30d: results[4].count ?? 0,
+      newMembers30d: results[5].count ?? 0,
     },
   });
 }

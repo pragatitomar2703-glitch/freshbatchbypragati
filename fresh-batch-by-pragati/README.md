@@ -1,56 +1,49 @@
 # The Fresh Batch by Pragati
 
-Home-bakery website with a menu, browser shopping cart, WhatsApp pre-orders, customer Rewards Club and a staff dashboard.
+A home-bakery website with a menu, browser shopping cart, WhatsApp pre-orders, customer Rewards Club and a staff dashboard.
 
 ## Architecture
 
-- Frontend: HTML, CSS and JavaScript bundled with Vite.
-- Target hosting: Cloudflare Pages.
+- Frontend: HTML, CSS and JavaScript built with Vite.
+- Hosting: GitHub Pages with GitHub Actions.
 - Source control: GitHub.
 - Authentication: Supabase Auth (email/password).
 - Rewards API: Supabase Edge Function `rewards-api`.
 - Database: Supabase Postgres with RLS-enabled Rewards Club tables.
-- Domain: `thefreshbatchbypragati.com` (GoDaddy).
-- Online payment is not implemented; pre-orders are confirmed on WhatsApp.
+- Domain: `thefreshbatchbypragati.com` at GoDaddy.
+- Online payment is not implemented; orders are submitted through WhatsApp and confirmed manually.
 
 ## Features
 
 - Home, menu, story and contact pages.
-- Menu categories, shopping cart and estimated totals.
+- Bakery, salads and beverages menu with filters.
+- Browser shopping cart with quantities and estimated total.
 - WhatsApp pre-order message to the bakery.
-- Rewards Club registration, sign-in, member code, six-stamp card and history.
-- Staff dashboard for member search, stamps, reward redemption and audited stamp removal.
+- Rewards Club registration, sign-in, member code, six-stamp card and activity history.
+- Staff dashboard for member search, stamp issue, reward redemption and audited stamp removal.
 
-## Project structure
+## Build
 
-Cloudflare Pages **root directory** is `fresh-batch-by-pragati` (not the repository root).
-
-- `src/main.js`: menu, cart, WhatsApp order and customer Rewards UI.
-- `src/admin.js`: staff dashboard.
-- `src/auth.js`: Supabase Auth and Rewards API client.
-- `src/supabase-config.js`: public Supabase URL and publishable key.
-- `supabase/functions/rewards-api/index.ts`: deployed Supabase Edge Function source.
-- `public/_redirects` and `public/_headers`: Cloudflare Pages routing and security headers.
-- `docs/DEPLOYMENT.md`: setup, auth configuration, tests and cutover steps.
-
-## Local commands
-
-Requires Node.js 24+.
+The app lives in `fresh-batch-by-pragati/` inside this repository.
 
 ```bash
+cd fresh-batch-by-pragati
 npm ci
 npm run check
 npm run build
 npm run check -- --dist
-npm run preview
 ```
 
-Set the two public Supabase variables from `.env.example` in Cloudflare Pages build settings. Never put a Supabase secret/service-role key in Vite variables or browser code.
+## Supabase
 
-## Supabase project
+Project ref: `ursihctbpueggdbewjdh` (Singapore region). The Edge Function verifies bearer tokens with Supabase Auth and allows staff operations only when the user has server-controlled `app_metadata.roles`. Browser users have no direct access to Rewards Club tables. Only the Supabase publishable key and project URL are used in the browser; service-role/secret keys remain server-side.
 
-Project ref: `ursihctbpueggdbewjdh` (Singapore region). The Edge Function validates user tokens through Supabase Auth. Staff/admin permissions come only from server-controlled `app_metadata.roles`. Browser users have no direct access to Rewards tables.
+## GitHub Pages deployment
 
-## Deployment
+Repository: `pragatitomar2703-glitch/freshbatchbypragati`.
 
-Use GitHub branch `supabase-migration` for the first Cloudflare Pages preview. Configure the Supabase Auth Site URL, allowed redirects and production email delivery. Do not remove Netlify or change the production domain until the customer and staff flows pass on the new deployment.
+GitHub Pages must be enabled in repository **Settings → Pages → Build and deployment → Source → GitHub Actions**. The deployment workflow builds the app subfolder and publishes `dist/` from the `main` branch.
+
+The repository's Pages custom domain must also be set to `thefreshbatchbypragati.com` in **Settings → Pages → Custom domain**. DNS is managed separately at GoDaddy. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+Do not remove the old Netlify site or switch GoDaddy's DNS until the GitHub Pages site, Supabase email flows and the owner/staff flows have passed the production checklist.

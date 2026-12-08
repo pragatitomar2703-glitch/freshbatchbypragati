@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json.schemastore.org/wrangler",
+  "name": "fresh-batch-by-pragati",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

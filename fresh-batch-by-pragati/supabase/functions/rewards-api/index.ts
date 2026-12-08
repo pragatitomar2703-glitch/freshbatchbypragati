@@ -10,7 +10,8 @@ const MIN_PURCHASE = Math.max(0, Number(Deno.env.get("REWARDS_MIN_PURCHASE") ?? 
 const STAMPS_REQUIRED = 6;
 const headers = {
   // The production site uses the apex domain; www is redirected to apex by GitHub Pages.
-  "Access-Control-Allow-Origin": "https://thefreshbatchbypragati.com",
+  // The API uses explicit bearer tokens (not cookies); allow the production domain and local/preview browser testing.
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Vary": "Origin",

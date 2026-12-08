@@ -9,14 +9,14 @@ import {
   formatDate,
   formatPhone,
   getUser,
-  login,
   logout,
   money,
+  normalizePhoneForAuth,
   onAuthChange,
-  processAuthCallback,
   renderStampCircles,
-  requestPasswordRecovery,
+  sendPhoneOtp,
   toast,
+  verifyPhoneOtp,
 } from "./auth.js";
 
 const app = $("adminApp");
@@ -42,50 +42,80 @@ function renderLogin(notice = "") {
     <div class="panel login-panel">
       <p class="eyebrow">STAFF ONLY</p>
       <h1>Rewards Club dashboard</h1>
-      <p class="muted">Sign in with your Fresh Batch staff account to add stamps and redeem rewards.</p>
+      <p class="muted">Verify your registered staff mobile number to add stamps and redeem rewards.</p>
       ${notice ? `<div class="notice">${esc(notice)}</div>` : ""}
       <form class="auth-form" id="staffLogin" novalidate>
-        <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email"></label>
-        <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+        <label class="field"><span>Staff mobile number</span><input name="phone" type="tel" required inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210"></label>
         <p class="form-error" role="alert" hidden></p>
-        <button class="button primary full" type="submit">Sign in</button>
-        <button class="text-button" type="button" id="forgot">Forgot password?</button>
+        <button class="button primary full" type="submit">Send OTP</button>
       </form>
     </div>`;
   const form = $("staffLogin");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const { email, password } = Object.fromEntries(new FormData(form));
-    if (!email || !password) return showFormError(form, "Enter your email and password.");
+    const { phone } = Object.fromEntries(new FormData(form));
+    if (!String(phone || "").trim()) return showFormError(form, "Enter your registered staff mobile number.");
     setBusy(form, true);
     try {
-      await login(String(email).trim(), String(password));
+      const normalizedPhone = normalizePhoneForAuth(phone);
+      await sendPhoneOtp(normalizedPhone, { createUser: false });
+      renderStaffOtp(normalizedPhone);
+    } catch (err) {
+      showFormError(form, authErrorMessage(err));
+      setBusy(form, false);
+    }
+  });
+}
+
+function renderStaffOtp(phone) {
+  app.innerHTML = `
+    <div class="panel login-panel">
+      <p class="eyebrow">STAFF ONLY</p>
+      <h1>Verify your mobile number</h1>
+      <p class="muted">Enter the 6-digit SMS code sent to <b>${esc(formatPhone(phone))}</b>.</p>
+      <form class="auth-form" id="staffOtpForm" novalidate>
+        <label class="field"><span>6-digit OTP</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="Enter verification code"></label>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="button primary full" type="submit">Verify and sign in</button>
+      </form>
+      <div class="form-actions">
+        <button class="text-button" id="resendStaffOtp" type="button">Resend code</button>
+        <button class="text-button" id="changeStaffPhone" type="button">Use another number</button>
+      </div>
+    </div>`;
+  const form = $("staffOtpForm");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = String(new FormData(form).get("code") || "").trim();
+    if (!/^\d{6}$/.test(code)) return showFormError(form, "Enter the 6-digit verification code.");
+    setBusy(form, true);
+    try {
+      await verifyPhoneOtp(phone, code);
       await boot();
     } catch (err) {
       showFormError(form, authErrorMessage(err));
       setBusy(form, false);
     }
   });
-  $("forgot").onclick = async () => {
-    const email = String(new FormData(form).get("email") || "").trim();
-    if (!email) return showFormError(form, "Enter your email first.");
+  $("resendStaffOtp").onclick = async () => {
     try {
-      await requestPasswordRecovery(email);
-      renderLogin(`If an account exists for ${email}, a reset link is on its way.`);
+      await sendPhoneOtp(phone, { createUser: false });
+      toast("A new staff verification code has been sent.");
     } catch (err) {
       showFormError(form, authErrorMessage(err));
     }
   };
+  $("changeStaffPhone").onclick = () => renderLogin();
 }
 
-function renderNoAccess(email) {
-  $("adminUser").innerHTML = `<span>${esc(email)}</span><button class="text-button" id="signOut">Sign out</button>`;
+function renderNoAccess(phone) {
+  $("adminUser").innerHTML = `<span>${esc(phone)}</span><button class="text-button" id="signOut">Sign out</button>`;
   $("signOut").onclick = signOut;
   app.innerHTML = `
     <div class="panel login-panel">
       <p class="eyebrow">ACCESS NEEDED</p>
       <h1>This account isn't set up for staff access</h1>
-      <p class="muted">You're signed in as <b>${esc(email)}</b>, but only accounts with the <b>admin</b> or <b>staff</b> role can manage stamps. Ask the owner to add the role to your account, then sign out and back in.</p>
+      <p class="muted">You're signed in with <b>${esc(email)}</b>, but only accounts with the <b>admin</b> or <b>staff</b> role can manage stamps. Ask the owner to add the role to your account, then sign out and back in.</p>
       <a class="button outline" href="/rewards">Go to my Rewards card</a>
     </div>`;
 }
@@ -100,7 +130,7 @@ async function signOut() {
 // ---------- Dashboard ----------
 
 function renderDashboard() {
-  $("adminUser").innerHTML = `<span>${esc(staff.email)}</span><span class="badge">${esc(staff.roles.includes("admin") ? "Admin" : "Staff")}</span><button class="text-button" id="signOut">Sign out</button>`;
+  $("adminUser").innerHTML = `<span>${esc(staff.phone)}</span><span class="badge">${esc(staff.roles.includes("admin") ? "Admin" : "Staff")}</span><button class="text-button" id="signOut">Sign out</button>`;
   $("signOut").onclick = signOut;
   app.innerHTML = `
     <div class="admin-stats" id="adminStats"></div>
@@ -109,7 +139,7 @@ function renderDashboard() {
         <div class="panel">
           <h2>Find a member</h2>
           <form id="searchForm" class="search-row" role="search">
-            <input name="q" id="searchInput" placeholder="Member code, phone, email or name" autocomplete="off" aria-label="Search members">
+            <input name="q" id="searchInput" placeholder="Member code, mobile number or name" autocomplete="off" aria-label="Search members">
             <button class="button primary" type="submit">Search</button>
           </form>
           <ul class="member-results" id="memberResults"><li class="muted">Loading members…</li></ul>
@@ -176,7 +206,7 @@ async function loadActivity() {
             (a) => `<li><button class="activity-row" data-member="${a.memberId}">
             <span class="history-icon">${a.type === "redemption" ? "★" : "♥"}</span>
             <span><b>${esc(a.memberName)}</b> <small>${esc(a.memberCode)}</small><br>
-            <small>${a.type === "redemption" ? "Reward redeemed" : `Stamp · ${money(a.purchaseAmount)}`}${a.voidedAt ? " · removed" : ""} · by ${esc(a.staffEmail)}</small></span>
+            <small>${a.type === "redemption" ? "Reward redeemed" : `Stamp · ${money(a.purchaseAmount)}`}${a.voidedAt ? " · removed" : ""} · by ${esc(a.staffPhone)}</small></span>
             <time>${formatDate(a.createdAt)}</time></button></li>`
           )
           .join("")
@@ -201,7 +231,7 @@ async function openMember(id) {
 
 function historyRow(h) {
   if (h.type === "redemption") {
-    return `<tr class="row-redeemed"><td>${formatDate(h.createdAt)}</td><td>★ Reward redeemed</td><td>${esc(h.rewardNote || "—")}</td><td>${esc(h.staffEmail)}</td><td></td></tr>`;
+    return `<tr class="row-redeemed"><td>${formatDate(h.createdAt)}</td><td>★ Reward redeemed</td><td>${esc(h.rewardNote || "—")}</td><td>${esc(h.staffPhone)}</td><td></td></tr>`;
   }
   const status = h.voidedAt
     ? `<span class="badge muted-badge" title="${esc(h.voidReason)}">Removed</span>`
@@ -211,8 +241,8 @@ function historyRow(h) {
   const details = [money(h.purchaseAmount), h.billReference ? `Bill ${esc(h.billReference)}` : "", h.note ? esc(h.note) : ""]
     .filter(Boolean)
     .join(" · ");
-  const voidInfo = h.voidedAt ? `<br><small>Removed by ${esc(h.voidedBy)}: ${esc(h.voidReason)}</small>` : "";
-  return `<tr class="${h.voidedAt ? "row-voided" : ""}"><td>${formatDate(h.createdAt)}</td><td>♥ Stamp</td><td>${details}${voidInfo}</td><td>${esc(h.staffEmail)}</td><td>${status}</td></tr>`;
+  const voidInfo = h.voidedAt ? `<br><small>Removed by ${esc(h.voidedByPhone)}: ${esc(h.voidReason)}</small>` : "";
+  return `<tr class="${h.voidedAt ? "row-voided" : ""}"><td>${formatDate(h.createdAt)}</td><td>♥ Stamp</td><td>${details}${voidInfo}</td><td>${esc(h.staffPhone)}</td><td>${status}</td></tr>`;
 }
 
 function renderMember({ member: m, history, config: c }) {
@@ -220,7 +250,7 @@ function renderMember({ member: m, history, config: c }) {
   const panel = $("memberPanel");
   const required = config.stampsRequired;
   const complete = m.activeStamps >= required;
-  const isSelf = staff && m.email && m.email.toLowerCase() === staff.email.toLowerCase();
+  const isSelf = staff && m.identityId === staff.id;
   const minAttr = config.minPurchase > 0 ? config.minPurchase : 1;
 
   panel.innerHTML = `
@@ -356,7 +386,7 @@ async function boot() {
     if (staff.config) config = staff.config;
     renderDashboard();
   } catch (err) {
-    if (err.status === 403) return renderNoAccess(user.email);
+    if (err.status === 403) return renderNoAccess(user.phone);
     if (err.status === 401) {
       await logout().catch(() => {});
       return renderLogin("Your session has expired. Please sign in again.");
@@ -366,7 +396,6 @@ async function boot() {
 }
 
 (async () => {
-  await processAuthCallback(boot);
   await boot();
 })();
 onAuthChange((event) => {

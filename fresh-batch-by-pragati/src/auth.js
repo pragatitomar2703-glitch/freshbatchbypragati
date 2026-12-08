@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 
 const AUTH_BASE = SUPABASE_URL + "/auth/v1";
 const EDGE_FUNCTION = SUPABASE_URL + "/functions/v1/rewards-api";
-const STORAGE_KEY = "sb-" + new URL(SUPABASE_URL).hostname.split(".")[0] + "-auth-token";
+const STORAGE_KEY = "sb-" + new URL(SUPABASE_URL).hostname.split(".")[0] + "-auth-token-phone-v1";
 const listeners = new Set();
 
 function emitAuth(event, session = null) {

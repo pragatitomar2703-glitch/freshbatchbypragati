@@ -66,7 +66,7 @@ $("year").textContent=new Date().getFullYear();
 renderProducts();
 renderCart();
 
-// ---------- Rewards Club (Netlify Identity + server-side stamp ledger) ----------
+// ---------- Rewards Club (Supabase phone OTP + server-side stamp ledger) ----------
 
 let rewardsConfig = { stampsRequired: 6, minPurchase: 0 };
 let authTab = "join";

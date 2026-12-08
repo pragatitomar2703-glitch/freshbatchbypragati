@@ -1,6 +1,6 @@
 // Staff dashboard: look up Rewards Club members, add stamps for eligible
 // purchases, redeem completed cards and void mistaken stamps. Every action is
-// authorised server-side against the signed-in user's Identity roles.
+// authorised server-side against the signed-in user's Supabase Auth roles.
 import {
   $,
   api,

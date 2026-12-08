@@ -372,9 +372,6 @@ async function initRewards() {
     })
     .catch(() => {});
   await refreshRewards();
-    $("rewards")?.scrollIntoView({ behavior: "smooth" });
-  });
-  await refreshRewards();
   onAuthChange((event) => {
     if (event === "login" || event === "logout") refreshRewards();
   });

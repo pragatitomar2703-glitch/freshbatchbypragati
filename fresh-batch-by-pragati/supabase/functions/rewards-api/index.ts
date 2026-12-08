@@ -61,7 +61,7 @@ async function userFromRequest(req: Request): Promise<AppUser> {
     ...u,
     roles: Array.isArray(u.app_metadata?.roles) ? u.app_metadata.roles.map(String) : [],
     name: String(u.user_metadata?.full_name ?? ""),
-    phone: String(u.user_metadata?.phone ?? ""),
+    phone: String(u.phone ?? u.user_metadata?.phone ?? ""),
   };
 }
 async function staffFromRequest(req: Request) {
@@ -92,7 +92,7 @@ async function counts(id: number) {
 }
 function memberView(r: any, c: any) {
   return {
-    id: r.id, identityId: r.identity_id, email: r.email, fullName: r.full_name,
+    id: r.id, identityId: r.identity_id, fullName: r.full_name,
     phone: r.phone, memberCode: r.member_code, createdAt: r.created_at,
     activeStamps: c.active, lifetimeStamps: c.lifetime, rewardsRedeemed: c.redeemed,
   };
@@ -109,11 +109,11 @@ async function history(id: number, staff: boolean) {
     id: x.id, type: "stamp", purchaseAmount: Number(x.purchase_amount),
     billReference: x.bill_reference, note: staff ? x.note : null,
     createdAt: x.created_at, redemptionId: x.redemption_id, voidedAt: x.voided_at,
-    ...(staff ? { staffEmail: x.staff_email, voidedBy: x.voided_by_email, voidReason: x.void_reason } : {}),
+    ...(staff ? { staffPhone: x.staff_email, voidedByPhone: x.voided_by_email, voidReason: x.void_reason } : {}),
   }));
   const redemptions = (r.data ?? []).map((x: any) => ({
     id: x.id, type: "redemption", rewardNote: x.reward_note, createdAt: x.created_at,
-    ...(staff ? { staffEmail: x.staff_email } : {}),
+    ...(staff ? { staffPhone: x.staff_email } : {}),
   }));
   return [...stamps, ...redemptions].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
@@ -131,7 +131,7 @@ async function getMe(req: Request) {
   const u = await userFromRequest(req);
   const row = await memberByIdentity(u.id);
   return json({
-    user: { email: u.email ?? "", name: u.name, phone: u.phone, isStaff: u.roles.some((r) => r === "admin" || r === "staff") },
+    user: { id: u.id, name: u.name, phone: u.phone, isStaff: u.roles.some((r) => r === "admin" || r === "staff") },
     member: row ? memberView(row, await counts(row.id)) : null,
     history: row ? await history(row.id, false) : [],
     config: config(),
@@ -142,9 +142,9 @@ async function saveMe(req: Request) {
   const b = await req.json().catch(() => { throw new HttpError(400, "Invalid request body."); });
   const name = clean(b?.fullName, 80);
   if (name.length < 2) throw new HttpError(422, "Please enter your name.");
-  const phone = phoneNumber(b?.phone);
-  const email = String(u.email ?? "").trim().toLowerCase();
-  if (!email) throw new HttpError(422, "Your account needs a confirmed email address.");
+  // Use the phone number on the authenticated Supabase user, which was verified by SMS OTP.
+  const phone = phoneNumber(u.phone || u.user_metadata?.phone);
+  const email = String(u.email ?? "").trim().toLowerCase() || null;
   const { data: taken, error: te } = await db!.from("reward_members").select("identity_id").eq("phone", phone).maybeSingle();
   if (te) throw te;
   if (taken && taken.identity_id !== u.id) throw new HttpError(409, "This mobile number is already linked to another Rewards Club account. Please contact us.");
@@ -170,7 +170,7 @@ async function saveMe(req: Request) {
 }
 async function adminMe(req: Request) {
   const u = await staffFromRequest(req);
-  return json({ email: u.email ?? "", name: u.name, roles: u.roles, config: config() });
+  return json({ id: u.id, phone: u.phone, name: u.name, roles: u.roles, config: config() });
 }
 async function searchMembers(req: Request, route: URL) {
   await staffFromRequest(req);
@@ -184,7 +184,6 @@ async function searchMembers(req: Request, route: URL) {
   const tasks: PromiseLike<any>[] = [
     db!.from("reward_members").select("*").ilike("member_code", q.includes("-") ? q : "FB-" + q).limit(20),
     db!.from("reward_members").select("*").ilike("full_name", "%" + text + "%").limit(20),
-    db!.from("reward_members").select("*").ilike("email", "%" + text + "%").limit(20),
   ];
   const digits = q.replace(/\D/g, "");
   if (digits.length >= 4) tasks.push(db!.from("reward_members").select("*").ilike("phone", "%" + digits + "%").limit(20));
@@ -215,7 +214,7 @@ async function addStamp(req: Request, id: number) {
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) throw new HttpError(422, "Enter the bill amount for this purchase.");
   const { error } = await db!.rpc("add_reward_stamp", {
     p_member_id: id, p_purchase_amount: amount, p_bill_reference: clean(b.billReference, 60),
-    p_note: clean(b.note, 200), p_staff_identity_id: u.id, p_staff_email: u.email ?? "",
+    p_note: clean(b.note, 200), p_staff_identity_id: u.id, p_staff_email: u.phone || "Staff",
     p_allow_repeat: b.allowRepeat === true, p_min_purchase: MIN_PURCHASE,
   });
   if (error) throw rpcFailure(error) ?? error;
@@ -235,7 +234,7 @@ async function voidStamp(req: Request, id: number) {
   const u = await staffFromRequest(req);
   const b = await req.json().catch(() => { throw new HttpError(400, "Invalid request body."); });
   const { error } = await db!.rpc("void_reward_stamp", {
-    p_stamp_id: id, p_staff_email: u.email ?? "", p_reason: clean(b?.reason, 200),
+    p_stamp_id: id, p_staff_email: u.phone || "Staff", p_reason: clean(b?.reason, 200),
   });
   if (error) throw rpcFailure(error) ?? error;
   const { data, error: lookupError } = await db!.from("reward_stamps").select("member_id").eq("id", id).single();
@@ -263,7 +262,7 @@ async function recentActivity(req: Request) {
   const activity = [
     ...(results[0].data ?? []).map((x: any) => ({
       type: "stamp", id: x.id, createdAt: x.created_at, purchaseAmount: Number(x.purchase_amount),
-      staffEmail: x.staff_email, voidedAt: x.voided_at, memberId: x.member_id,
+      staffPhone: x.staff_email, voidedAt: x.voided_at, memberId: x.member_id,
       memberName: map.get(x.member_id)?.full_name ?? "Member", memberCode: map.get(x.member_id)?.member_code ?? "",
     })),
     ...(results[1].data ?? []).map((x: any) => ({

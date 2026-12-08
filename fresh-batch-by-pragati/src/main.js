@@ -150,7 +150,7 @@ function renderOtpForm(phone, purpose, fullName = "") {
   $("resendOtp").onclick = async () => {
     try {
       await sendPhoneOtp(phone, {
-        createUser: false,
+        createUser: purpose === "join",
         metadata: purpose === "join" ? { full_name: fullName, phone } : {},
       });
       toast("A new verification code has been sent.");

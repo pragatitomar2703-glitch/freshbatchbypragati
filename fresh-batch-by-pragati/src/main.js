@@ -150,7 +150,7 @@ function renderOtpForm(phone, purpose, fullName = "") {
   $("resendOtp").onclick = async () => {
     try {
       await sendPhoneOtp(phone, {
-        createUser: purpose === "join",
+        createUser: false,
         metadata: purpose === "join" ? { full_name: fullName, phone } : {},
       });
       toast("A new verification code has been sent.");
@@ -336,7 +336,7 @@ async function loadRewards() {
     applyConfig();
     if (me.member) return renderMember(me);
 
-    // First sign-in after signup: create the card from the details given at signup.
+    // First verified phone sign-in: create the card using the name supplied at registration.
     const meta = user.userMetadata || {};
     if (!autoProfileTried && meta.full_name && meta.phone) {
       autoProfileTried = true;

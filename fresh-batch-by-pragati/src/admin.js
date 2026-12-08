@@ -115,7 +115,7 @@ function renderNoAccess(phone) {
     <div class="panel login-panel">
       <p class="eyebrow">ACCESS NEEDED</p>
       <h1>This account isn't set up for staff access</h1>
-      <p class="muted">You're signed in with <b>${esc(email)}</b>, but only accounts with the <b>admin</b> or <b>staff</b> role can manage stamps. Ask the owner to add the role to your account, then sign out and back in.</p>
+      <p class="muted">You're signed in with <b>${esc(phone)}</b>, but only accounts with the <b>admin</b> or <b>staff</b> role can manage stamps. Ask the owner to add the role to your account, then sign out and back in.</p>
       <a class="button outline" href="/rewards">Go to my Rewards card</a>
     </div>`;
 }

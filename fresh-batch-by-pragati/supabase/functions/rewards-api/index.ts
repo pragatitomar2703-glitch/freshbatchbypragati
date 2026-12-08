@@ -267,7 +267,7 @@ async function recentActivity(req: Request) {
     })),
     ...(results[1].data ?? []).map((x: any) => ({
       type: "redemption", id: x.id, createdAt: x.created_at, purchaseAmount: null,
-      staffEmail: x.staff_email, voidedAt: null, memberId: x.member_id,
+      staffPhone: x.staff_email, voidedAt: null, memberId: x.member_id,
       memberName: map.get(x.member_id)?.full_name ?? "Member", memberCode: map.get(x.member_id)?.member_code ?? "",
     })),
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 30);

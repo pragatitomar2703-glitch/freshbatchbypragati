@@ -225,7 +225,7 @@ async function redeem(req: Request, id: number) {
   const b = await req.json().catch(() => { throw new HttpError(400, "Invalid request body."); });
   const { error } = await db!.rpc("redeem_reward_card", {
     p_member_id: id, p_reward_note: clean(b?.rewardNote, 200),
-    p_staff_identity_id: u.id, p_staff_email: u.email ?? "",
+    p_staff_identity_id: u.id, p_staff_email: u.phone || "Staff",
   });
   if (error) throw rpcFailure(error) ?? error;
   return json(await memberForStaff(id));

@@ -14,12 +14,12 @@
 --
 -- Keep this file in sync: whenever a new migration is added under
 -- netlify/database/migrations/, update this snapshot to match.
--- Current as of migration: 20261201040000_create-rewards-tables
+-- Current as of migration: 20261209010000_rewards_phone_otp
 --
 -- Every statement is idempotent (IF NOT EXISTS), so it is safe to re-run.
 --
 -- Tables
---   reward_members      one row per customer account (linked to Netlify Identity)
+--   reward_members      one row per customer account (linked to Supabase Auth)
 --   reward_redemptions  one row each time a completed 6-stamp card is redeemed
 --   reward_stamps       stamp ledger; a stamp is "active" while redemption_id
 --                       and voided_at are both NULL
@@ -31,7 +31,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS reward_members (
   id           SERIAL PRIMARY KEY,
   identity_id  TEXT NOT NULL UNIQUE,          -- Netlify Identity user id
-  email        TEXT NOT NULL,
+  email        TEXT,                    -- optional legacy contact field; authentication uses SMS OTP
   full_name    TEXT NOT NULL,
   phone        TEXT NOT NULL UNIQUE,          -- one WhatsApp number per account
   member_code  TEXT NOT NULL UNIQUE,          -- shown at the counter, e.g. FB-7K3Q9P

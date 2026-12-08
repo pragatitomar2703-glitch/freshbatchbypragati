@@ -65,6 +65,14 @@ for (const name of ["@netlify/identity", "@netlify/database", "@netlify/server"]
 const authSource = readFileSync(join(root, "src/auth.js"), "utf8");
 check(authSource.includes("/functions/v1/rewards-api"), "Rewards API must call the Supabase Edge Function");
 check(authSource.includes("auth/v1"), "Authentication must use Supabase Auth");
+check(authSource.includes('authRequest("otp"'), "Phone registration must request SMS OTPs");
+check(authSource.includes('type: "sms"'), "Phone authentication must verify SMS OTPs");
+const customerSource = readFileSync(join(root, "src/main.js"), "utf8");
+const staffSource = readFileSync(join(root, "src/admin.js"), "utf8");
+check(!customerSource.includes('name="email"') && !customerSource.includes('name="password"'), "Customer Rewards form must not request email or password");
+check(!staffSource.includes('name="email"') && !staffSource.includes('name="password"'), "Staff login form must not request email or password");
+check(customerSource.includes("sendPhoneOtp") && customerSource.includes("verifyPhoneOtp"), "Customer flow must use phone OTP verification");
+check(staffSource.includes("sendPhoneOtp") && staffSource.includes("verifyPhoneOtp"), "Staff flow must use phone OTP verification");
 check(existsSync(join(root, "src/supabase-config.js")), "Supabase frontend config is missing");
 check(existsSync(join(root, "supabase/functions/rewards-api/index.ts")), "Supabase Edge Function source is missing");
 check(existsSync(join(root, "public/CNAME")), "GitHub Pages CNAME is missing");

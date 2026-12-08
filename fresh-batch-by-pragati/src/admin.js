@@ -259,7 +259,7 @@ function renderMember({ member: m, history, config: c }) {
         <p class="eyebrow">MEMBER</p>
         <h2>${esc(m.fullName)}</h2>
         <p class="member-meta"><b class="member-code small">${esc(m.memberCode)}</b>
-          <a href="https://wa.me/${esc(m.phone)}" target="_blank" rel="noopener">${esc(formatPhone(m.phone))}</a> · ${esc(m.email)}<br>
+          <a href="https://wa.me/${esc(m.phone)}" target="_blank" rel="noopener">${esc(formatPhone(m.phone))}</a><br>
           <small>Joined ${formatDate(m.createdAt)} · ${m.lifetimeStamps} stamps earned · ${m.rewardsRedeemed} rewards redeemed</small></p>
       </div>
     </div>

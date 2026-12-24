@@ -107,3 +107,9 @@
 .menu-photo-card figcaption{padding:13px 10px;text-align:center;color:var(--deep);font-size:16px;font-weight:bold}
 @media(max-width:900px){.menu-photo-grid-five{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.menu-category{margin-top:32px}.menu-photo-grid,.menu-photo-grid-five{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.menu-photo-grid-two{grid-template-columns:repeat(2,minmax(0,1fr))}.menu-photo-card{border-radius:12px}.menu-photo-card figcaption{font-size:13px;padding:10px 6px}}
+
+
+/* Slightly smaller cards for muffins, desserts and freshly baked rolls */
+.menu-category-compact .menu-photo-grid{max-width:840px;margin-inline:auto}
+.menu-category-compact .menu-photo-card img{aspect-ratio:1/1;object-fit:cover}
+.menu-category-rolls .menu-photo-grid-two{max-width:650px}

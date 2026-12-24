@@ -113,3 +113,30 @@
 .menu-category-compact .menu-photo-grid{max-width:840px;margin-inline:auto}
 .menu-category-compact .menu-photo-card img{aspect-ratio:1/1;object-fit:cover}
 .menu-category-rolls .menu-photo-grid-two{max-width:650px}
+
+
+/* Match compact menu categories to the cheesecake card dimensions */
+.menu-category-compact .menu-photo-grid{max-width:none;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px}
+.menu-category-compact .menu-photo-card img{aspect-ratio:4/4.2;object-fit:cover}
+.menu-category-compact:not(.menu-category-rolls) .menu-photo-card:first-child{grid-column:2}
+.menu-category-compact:not(.menu-category-rolls) .menu-photo-card:nth-child(2){grid-column:3}
+.menu-category-compact:not(.menu-category-rolls) .menu-photo-card:nth-child(3){grid-column:4}
+.menu-category-rolls .menu-photo-grid-two{max-width:none;grid-template-columns:repeat(5,minmax(0,1fr))}
+.menu-category-rolls .menu-photo-card:first-child{grid-column:2}
+.menu-category-rolls .menu-photo-card:nth-child(2){grid-column:4}
+@media(max-width:900px){
+  .menu-category-compact .menu-photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .menu-category-compact:not(.menu-category-rolls) .menu-photo-card:first-child{grid-column:1}
+  .menu-category-compact:not(.menu-category-rolls) .menu-photo-card:nth-child(2){grid-column:2}
+  .menu-category-compact:not(.menu-category-rolls) .menu-photo-card:nth-child(3){grid-column:3}
+  .menu-category-rolls .menu-photo-grid-two{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .menu-category-rolls .menu-photo-card:first-child{grid-column:1}
+  .menu-category-rolls .menu-photo-card:nth-child(2){grid-column:3}
+}
+@media(max-width:600px){
+  .menu-category-compact .menu-photo-grid,.menu-category-rolls .menu-photo-grid-two{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+  .menu-category-compact:not(.menu-category-rolls) .menu-photo-card:first-child,.menu-category-rolls .menu-photo-card:first-child{grid-column:1}
+  .menu-category-compact:not(.menu-category-rolls) .menu-photo-card:nth-child(2){grid-column:2}
+  .menu-category-compact:not(.menu-category-rolls) .menu-photo-card:nth-child(3){grid-column:1}
+  .menu-category-rolls .menu-photo-card:nth-child(2){grid-column:2}
+}
